@@ -44,6 +44,24 @@ namespace BingBong.Api.Migrations
                     b.ToTable("Activity");
                 });
 
+            modelBuilder.Entity("BingBong.Api.Logo", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Bytes")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Logos");
+                });
+
             modelBuilder.Entity("BingBong.Api.Setting", b =>
                 {
                     b.Property<string>("Id")

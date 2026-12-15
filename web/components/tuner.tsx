@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { Artwork, logoOf } from "./artwork";
 import { createGlass } from "@/lib/glass";
-import { engine, planText, useEngine, useMay } from "@/lib/engine";
+import { engine, planText, playingNow, useEngine, useMay } from "@/lib/engine";
 import { onFrame } from "@/lib/live";
+import { tellDevice } from "@/lib/player";
 import { amsterdam, DAYS, hhmm } from "@/lib/schedule";
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 1.6) as [number, number, number];
@@ -109,16 +111,33 @@ export function Tuner({ onStations }: { onStations: () => void }) {
     : signal === "lost" ? "No signal. Trying again every few seconds."
     : null;
 
+  const track = talk === "idle" ? playingNow(s) : null;
+  const logo = logoOf(station);
+  const picture = talk === "idle" ? (track?.cover ?? logo) : null;
+  const headline = talk === "recording" ? "You're on" : talk === "sending" ? "Attention please" : (track?.title ?? station?.name ?? (s.online ? "Silence" : "BingBong"));
+  const name = station?.name ?? "BingBong";
+  useEffect(() => {
+    if (s.listening) tellDevice(track?.title ?? name, track ? [track.artist, name].filter(Boolean).join(", ") : "BingBong", picture);
+  }, [s.listening, track, name, picture]);
+
   const silent = mayPlan && planOn && !station && !paused && talk === "idle";
 
   return (
     <section className="tuner" aria-label="Tuner" data-power={power} data-talk={talk}>
       <div className="glass" ref={glass}>
         <canvas ref={canvas} aria-hidden />
-        <div className="readout" aria-live="polite">
-          <h1 key={talk === "idle" ? (station?.id ?? "none") : "onair"}>
-            {talk === "recording" ? "You're on" : talk === "sending" ? "Attention please" : (station?.name ?? (s.online ? "Silence" : "BingBong"))}
-          </h1>
+        <div className="readout" aria-live="polite" data-track={!!track} data-picture={!!picture}>
+          <Artwork src={picture} logo={!track?.cover} />
+          <div className="words" style={{ "--length": Math.max(headline.length, 5) } as CSSProperties}>
+            {track && (
+              <span className="station">
+                {track.cover && <Artwork src={logo} logo />}
+                {name}
+              </span>
+            )}
+            <h1 key={headline}>{headline}</h1>
+            {track?.artist && <span className="artist">{track.artist}</span>}
+          </div>
           <p>
             {status ?? ""}
             {!status && inPlan && plan.cur && `On plan until ${hhmm(plan.cur.end)}.`}

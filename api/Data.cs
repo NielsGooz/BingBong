@@ -47,11 +47,20 @@ public sealed class Setting
     public required string Value { get; set; }
 }
 
+/// <summary>A picture that someone uploaded for a station.</summary>
+public sealed class Logo
+{
+    public required string Id { get; set; }
+    public required string Type { get; set; }
+    public required byte[] Bytes { get; set; }
+}
+
 public sealed class Db(DbContextOptions<Db> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<Activity> Activity => Set<Activity>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<Logo> Logos => Set<Logo>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {

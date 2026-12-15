@@ -10,6 +10,11 @@ public sealed record Mix(bool Paused, float Volume, float[] Eq)
 public sealed class Deck(Ring ring, bool live, int prebufferSamples)
 {
     private const int Fade = Audio.Rate / 4;
+    /// <summary>Seconds of a live stream kept in hand. Covers most network hiccups.</summary>
+    public const double Target = 2;
+    private readonly Resampler _resampler = new();
+    private double _inHand = Target;
+    private double _speed = 1;
     private Ramp _fill = new(0);
     private Ramp _fader = new(1);
     private volatile bool _primed;
@@ -25,9 +30,13 @@ public sealed class Deck(Ring ring, bool live, int prebufferSamples)
     }
 
     public long Underruns => Volatile.Read(ref _underruns);
+    /// <summary>Seconds in the buffer, averaged over about 10 s.</summary>
+    public double InHand => Volatile.Read(ref _inHand);
+    /// <summary>How much faster than normal this source plays to keep its buffer at the target.</summary>
+    public double Speed => Volatile.Read(ref _speed);
     internal bool Silent => _fader.Value == 0 || (!_primed && _fill.Value == 0);
 
-    internal void AddTo(Span<float> mix, Span<float> scratch, bool wanted, bool hold)
+    public void AddTo(Span<float> mix, Span<float> scratch, bool wanted, bool hold)
     {
         // With too little left it fades out on its last 40 ms instead of breaking off.
         if (_primed && ring.Count < Audio.Frame * 3)
@@ -41,7 +50,7 @@ public sealed class Deck(Ring ring, bool live, int prebufferSamples)
         _fader.To(wanted ? 1 : 0, Fade);
         // Live radio keeps running while paused, so resume is live. A file waits where it was.
         if (hold && !live) return;
-        if ((!_primed && _fill.Value == 0) || !ring.Read(scratch))
+        if ((!_primed && _fill.Value == 0) || !Read(scratch))
         {
             if (!_primed) _fill.Cut();
             return;
@@ -49,6 +58,18 @@ public sealed class Deck(Ring ring, bool live, int prebufferSamples)
         _fill.Apply(scratch);
         _fader.Apply(scratch);
         for (var i = 0; i < mix.Length; i++) mix[i] += scratch[i];
+    }
+
+    private bool Read(Span<float> frame)
+    {
+        // A file has no clock of its own.
+        if (!live) return ring.Read(frame);
+        const double seconds = 1.0 / (Audio.Rate * Audio.Channels);
+        // The average starts at the target and follows slowly, so bursts from the network do not move the speed.
+        Volatile.Write(ref _inHand, _inHand + (ring.Count * seconds - _inHand) / (10 * Audio.FramesPerSecond));
+        // A buffer that is 1 s off gets the full correction. A clock that is 0.01 % off settles at 0.05 s from the target.
+        Volatile.Write(ref _speed, 1 + Math.Clamp((_inHand - Target) * Resampler.Limit, -Resampler.Limit, Resampler.Limit));
+        return _resampler.Read(ring, frame, _speed);
     }
 }
 

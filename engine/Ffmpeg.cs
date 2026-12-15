@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace BingBong.Engine;
 
@@ -15,6 +17,10 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
     public int Restarts => Volatile.Read(ref _restarts);
 
     protected abstract IEnumerable<string> Arguments { get; }
+    protected virtual string LogLevel => "warning";
+    /// <summary>One line that ffmpeg wrote about itself.</summary>
+    protected virtual void Said(string line) => log.LogInformation("{Name}: {Line}", name, line);
+    protected virtual void Starting() { }
     /// <summary>Moves audio until the process ends. Blocking, on its own thread.</summary>
     protected abstract void Pump(Process process, CancellationToken stop);
     protected void Progress() => Volatile.Write(ref _progressAt, Stopwatch.GetTimestamp());
@@ -49,12 +55,17 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
 
     private void RunOnce(CancellationToken stop)
     {
-        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in (string[])["-hide_banner", "-loglevel", "warning", .. Arguments]) info.ArgumentList.Add(a);
+        Starting();
+        var info = new ProcessStartInfo("ffmpeg")
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.Latin1, // Keeps every byte, see Readable.
+        };
+        foreach (var a in (string[])["-hide_banner", "-nostats", "-loglevel", LogLevel, .. Arguments]) info.ArgumentList.Add(a);
         using var process = Process.Start(info)!;
         process.ErrorDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data)) log.LogInformation("{Name}: {Line}", name, e.Data);
+            if (!string.IsNullOrWhiteSpace(e.Data)) Said(Readable(e.Data));
         };
         process.BeginErrorReadLine();
         Progress();
@@ -78,6 +89,20 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
         }
     }
 
+    private static readonly UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
+    /// <summary>Stations send track text as UTF-8 or as Latin-1, without saying which.</summary>
+    public static string Readable(string latin1)
+    {
+        try
+        {
+            return Strict.GetString(Encoding.Latin1.GetBytes(latin1));
+        }
+        catch (DecoderFallbackException)
+        {
+            return latin1;
+        }
+    }
+
     private static void Kill(Process process)
     {
         try
@@ -89,8 +114,52 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
 }
 
 /// <summary>Decodes a file (in a loop) or a radio stream into the ring buffer.</summary>
-public sealed class Decoder(string id, string source, Ring ring, ILogger log) : Ffmpeg($"decoder {id}", log)
+public sealed partial class Decoder(string id, string source, Ring ring, ILogger log) : Ffmpeg($"decoder {id}", log)
 {
+    private readonly Queue<(long At, string Text)> _coming = [];
+    private string _title = "";
+
+    /// <summary>The track text that belongs to the sound of this moment, as the station sent it. Empty when there is none.</summary>
+    public string Title
+    {
+        get
+        {
+            lock (_coming)
+            {
+                while (_coming.TryPeek(out var next) && next.At <= ring.Consumed) _title = _coming.Dequeue().Text;
+                return _title;
+            }
+        }
+    }
+
+    // The text runs ahead of the sound by what is still in the buffer, so it waits for its place.
+    private void Expect(string text)
+    {
+        lock (_coming)
+        {
+            if (_coming.Count < 100) _coming.Enqueue((ring.Written, text));
+        }
+    }
+
+    // ffmpeg reports track text at level verbose only.
+    protected override string LogLevel => "level+repeat+verbose";
+    protected override void Starting() => Expect("");
+    protected override void Said(string line)
+    {
+        if (Update().Match(line) is { Success: true } m)
+        {
+            if (m.Groups[1].Value == "StreamTitle") Expect(m.Groups[2].Value.Trim() is { Length: > 300 } long_ ? long_[..300] : m.Groups[2].Value.Trim());
+            // Some stations mark an advert that way, with the name of the advert as title.
+            else if (m.Groups[1].Value == "adw_ad" && m.Groups[2].Value == "true") Expect("");
+        }
+        else if (Trouble().IsMatch(line)) base.Said(line);
+    }
+
+    [GeneratedRegex(@"\[verbose\] Metadata update for (\w+): (.*)$")]
+    private static partial Regex Update();
+    [GeneratedRegex(@"\[(warning|error|fatal|panic)\]")]
+    private static partial Regex Trouble();
+
     public static bool IsLive(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The whitelist keeps a playlist from opening files on this machine.</summary>

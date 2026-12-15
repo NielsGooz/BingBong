@@ -57,7 +57,8 @@ void Apply(Desired d)
 
 EngineState State() => new(
     token, mixer.Mix.Paused, player.Signal, player.Source?.Id, encoder.Running, loop.Frames, loop.Skipped, loop.Dropped,
-    player.Underruns, encoder.Restarts, loop.Allocated, Math.Round(loop.SlowestMs, 2));
+    player.Underruns, encoder.Restarts, loop.Allocated, Math.Round(loop.SlowestMs, 2),
+    player.Title, Math.Round(player.InHand, 2), Math.Round((player.Speed - 1) * 1e6));
 
 async IAsyncEnumerable<SseItem<JsonElement>> Events([EnumeratorCancellation] CancellationToken stop)
 {
@@ -65,7 +66,7 @@ async IAsyncEnumerable<SseItem<JsonElement>> Events([EnumeratorCancellation] Can
     var last = "";
     for (var n = 0; await timer.WaitForNextTickAsync(stop); n++)
     {
-        var key = token + player.Signal;
+        var key = token + player.Signal + player.Title;
         if (n % 22 == 0 || key != last)
         {
             last = key;
@@ -79,7 +80,9 @@ async IAsyncEnumerable<SseItem<JsonElement>> Events([EnumeratorCancellation] Can
 public record ProbeRequest(string Url);
 public record EngineState(
     string Token, bool Paused, string Signal, string? SourceId, bool Encoder, long Frames, long Skipped, long Dropped,
-    long Underruns, int EncoderRestarts, long AudioThreadAllocated, double SlowestFrameMs);
+    long Underruns, int EncoderRestarts, long AudioThreadAllocated, double SlowestFrameMs,
+    // What the station says it plays, the seconds in its buffer, and how much faster than normal it plays, in millionths.
+    string Title, double InHand, double SpeedPpm);
 
 /// <summary>The full set of orders from the API. Token names this set, so the API can see whether the engine has it.</summary>
 public record Desired(string Token, bool Paused, float Volume, float[] Eq, Source? Source)

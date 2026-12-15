@@ -19,6 +19,9 @@ public sealed class Player(Mixer mixer, ILogger<Player> log) : BackgroundService
     private long _underruns;
 
     public Source? Source => _now?.Source;
+    public string Title => _now?.Decoder.Title ?? "";
+    public double InHand => _now?.Deck.InHand ?? 0;
+    public double Speed => _now?.Deck.Speed ?? 1;
     public long Underruns => Volatile.Read(ref _underruns) + (_now?.Deck.Underruns ?? 0);
 
     /// <summary>off, connecting, on or lost.</summary>

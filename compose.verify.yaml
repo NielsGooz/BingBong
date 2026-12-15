@@ -4,6 +4,16 @@ services:
   engine:
     ports:
       - "127.0.0.1:18080:8080" # Lets the tests read the engine's own counters.
+  api:
+    environment:
+      COVERS: http://station:8000
+  station:
+    image: node:24-alpine
+    init: true
+    command: node /station.mjs
+    volumes:
+      - ./web/e2e/station.mjs:/station.mjs:ro
+      - ./media/verify:/tones:ro
   tones:
     image: nginx:1.30-alpine
     volumes:

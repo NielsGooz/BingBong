@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BingBong.Api;
 
-public sealed record Station(string Id, string Name, string Url, string Color);
+/// <summary>Logo changes with the picture, so pages know when to fetch it again. Null means there is none.</summary>
+public sealed record Station(string Id, string Name, string Url, string Color, string? Logo = null);
 /// <summary>Day 0 is Monday. Times are minutes since local midnight, the end is exclusive, 1440 is midnight.</summary>
 public sealed record Slot(string Id, int Day, int Start, int End, string StationId);
 public sealed record Preset(string Name, float[] Gains);
@@ -56,7 +57,8 @@ public sealed class Refused(string message, int status = 400) : Exception(messag
 public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, IConfiguration config)
 {
     private readonly TimeZoneInfo _zone = TimeZoneInfo.FindSystemTimeZoneById(config["TIME_ZONE"] ?? "Europe/Amsterdam");
-    private readonly Lock _gate = new();
+    private readonly Lock _gate = new(); // Never held during disk access: the engine and the pages wait for it.
+    private readonly Lock _saving = new(); // One change at a time.
     private RadioState _state = RadioState.Fresh;
     private string? _station;
     // Starts at the clock, so a restarted API never counts lower than before.
@@ -81,17 +83,35 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
         if (d.Settings.Find("radio") is { } saved) _state = JsonSerializer.Deserialize<RadioState>(saved.Value)!;
     }
 
+    /// <summary>The sound first, then the disk: on a busy computer saving can take seconds. The caller still waits for it. A change that cannot be saved is undone.</summary>
     private void Change(Func<RadioState, RadioState> change)
+    {
+        lock (_saving)
+        {
+            var old = _state;
+            var next = change(old);
+            Use(next);
+            try
+            {
+                using var d = db.CreateDbContext();
+                var json = JsonSerializer.Serialize(next);
+                if (d.Settings.Find("radio") is { } row) row.Value = json;
+                else d.Settings.Add(new Setting { Id = "radio", Value = json });
+                d.SaveChanges();
+            }
+            catch
+            {
+                Use(old);
+                throw;
+            }
+        }
+    }
+
+    private void Use(RadioState state)
     {
         lock (_gate)
         {
-            var next = change(_state);
-            using var d = db.CreateDbContext();
-            var json = JsonSerializer.Serialize(next);
-            if (d.Settings.Find("radio") is { } row) row.Value = json;
-            else d.Settings.Add(new Setting { Id = "radio", Value = json });
-            d.SaveChanges();
-            _state = next;
+            _state = state;
             _revision++;
             Views.Writer.TryWrite(View);
         }
@@ -182,7 +202,15 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
         return s with { Slots = slots, PlanVersion = s.PlanVersion + 1 };
     });
 
-    public void SetStations(Station[] stations, long version) => Change(s =>
+    public void SetStations(Station[] stations, long version)
+    {
+        ChangeStations(stations, version);
+        var known = stations.Select(x => x.Id).ToArray();
+        using var d = db.CreateDbContext();
+        d.Logos.Where(l => !known.Contains(l.Id)).ExecuteDelete();
+    }
+
+    private void ChangeStations(Station[] stations, long version) => Change(s =>
     {
         CheckVersion(s, version);
         if (stations.Length > 60) throw new Refused("There is room for 60 stations.");
@@ -196,12 +224,39 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
         var known = stations.Select(x => x.Id).ToHashSet();
         return s with
         {
-            Stations = stations,
+            // Logos have their own command, so what a page sends along here does not count.
+            Stations = [.. stations.Select(x => x with { Logo = s.Stations.FirstOrDefault(o => o.Id == x.Id)?.Logo })],
             Slots = [.. s.Slots.Where(x => known.Contains(x.StationId))],
             Picked = s.Picked is { } p && known.Contains(p) ? p : null,
             PlanVersion = s.PlanVersion + 1,
         };
     });
+
+    /// <summary>Sets the logo of a station, or removes it.</summary>
+    public Station SetLogo(string id, byte[]? picture)
+    {
+        Station? station = null;
+        Change(s =>
+        {
+            station = s.Stations.FirstOrDefault(x => x.Id == id) ?? throw new Refused("This station no longer exists.", 404);
+            using var d = db.CreateDbContext();
+            d.Logos.Where(l => l.Id == id).ExecuteDelete();
+            if (picture is not null)
+            {
+                d.Logos.Add(new Logo { Id = id, Bytes = picture, Type = Pictures.TypeOf(picture) ?? throw new Refused("This is not a picture that works here. Use PNG, JPEG or WebP.") });
+                d.SaveChanges();
+            }
+            var logo = picture is null ? null : Convert.ToHexString(SHA256.HashData(picture))[..12];
+            return s with { Stations = [.. s.Stations.Select(x => x.Id == id ? x with { Logo = logo } : x)] };
+        });
+        return station!;
+    }
+
+    public Logo? Logo(string id)
+    {
+        using var d = db.CreateDbContext();
+        return d.Logos.AsNoTracking().FirstOrDefault(l => l.Id == id);
+    }
 
     private static void CheckVersion(RadioState s, long version)
     {

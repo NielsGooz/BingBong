@@ -1,7 +1,7 @@
 "use client";
 /** The console's side of the shared radio: state comes in over SignalR, commands go out over HTTP. */
 import { useSyncExternalStore } from "react";
-import { follow, type EngineState, type Radio, type RadioView } from "./hub";
+import { follow, type EngineState, type Radio, type RadioView, type Track } from "./hub";
 import { playStream, type Player } from "./player";
 import { amsterdam, nextSlot, slotAt, type Slot } from "./schedule";
 import type { Station } from "./stations";
@@ -17,6 +17,7 @@ export type State = Radio & {
   online: boolean;
   stationId: string | null;
   engine: EngineState | null;
+  track: Track | null;
   /** First-time setup is still open. Null until the server has answered. */
   setup: boolean | null;
   me: User | null;
@@ -33,7 +34,7 @@ export type State = Radio & {
 
 const initial: State = {
   paused: false, volume: 0.7, eq: Array(10).fill(0), presets: [], stations: [], slots: [], planOn: false, picked: null, planVersion: 0,
-  online: false, stationId: null, engine: null, setup: null, me: null,
+  online: false, stationId: null, engine: null, track: null, setup: null, me: null,
   listening: false, link: "connecting", playing: false, notice: null,
   shittiness: 50, talk: "idle", queue: [],
 };
@@ -86,6 +87,7 @@ export const connect = () =>
   follow({
     state: (engine) => set({ engine }),
     radio: receive,
+    track: (track) => set({ track }),
     session: () => void readSession(),
     online: (online) => {
       if (online) void readSession();
@@ -100,7 +102,8 @@ export class Refused extends Error {}
 export async function call<T = void>(method: string, path: string, body?: unknown): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(`/api/${path}`, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const raw = body === undefined || body instanceof Blob;
+    r = await fetch(`/api/${path}`, { method, headers: raw ? undefined : { "Content-Type": "application/json" }, body: raw ? body : JSON.stringify(body) });
   } catch {
     throw new Refused("No connection with the server. Try again.");
   }
@@ -172,6 +175,7 @@ export const engine = {
   setPlanOn: (planOn: boolean) => change("plan", { planOn }, "radio/plan", { on: planOn }),
   setSlots: (slots: Slot[]) => change("plan", { slots }, "radio/slots", { slots, version: state.planVersion }),
   setStations: (stations: Station[]) => change("plan", {}, "radio/stations", { stations, version: state.planVersion }),
+  setLogo: (id: string, picture: Blob | null) => change("plan", {}, `radio/stations/${id}/logo`, picture, picture ? "PUT" : "DELETE"),
   /** The engine connects for real and listens for real sound. */
   test: (url: string) =>
     call<{ result: "sound" | "silent" | "failed" }>("POST", "stations/test", { url }).then(
@@ -180,6 +184,10 @@ export const engine = {
     ),
   dismiss: () => set({ notice: null }),
 };
+
+/** The track that belongs to the sound of this moment. */
+export const playingNow = (s: Pick<State, "engine" | "track" | "stationId">) =>
+  s.engine?.signal === "on" && !s.engine.paused && s.engine.sourceId === s.stationId && s.track?.stationId === s.stationId ? s.track : null;
 
 /** What the plan does now and next, for the tuner text. */
 export function planText(s: State, date: Date) {

@@ -24,6 +24,9 @@ public sealed class Ring
         _mask = _data.Length - 1;
     }
 
+    /// <summary>Samples ever written and ever read. Marks a place in the sound.</summary>
+    public long Written => Volatile.Read(ref _written);
+    public long Consumed => Volatile.Read(ref _read);
     public int Count => (int)(Volatile.Read(ref _written) - Volatile.Read(ref _read));
     public int Free => _data.Length - Count;
 
@@ -52,6 +55,78 @@ public sealed class Ring
 
     /// <summary>Reader side only.</summary>
     public void Clear() => Volatile.Write(ref _read, Volatile.Read(ref _written));
+}
+
+/// <summary>
+/// Reads a ring slightly faster or slower than real time. A station's clock and ours never agree exactly,
+/// so without this a buffer runs empty or full after some hours.
+/// Windowed sinc, 32 points. It looks back only, so it takes exactly as much from the ring as it plays.
+/// </summary>
+public sealed class Resampler
+{
+    private const int Taps = 32;
+    private const int Phases = 512;
+    /// <summary>Largest change of speed. 0.2 % is 3.5 cents, far below what anyone hears.</summary>
+    public const double Limit = 0.002;
+    private const int MostPerFrame = Audio.Frame / Audio.Channels + 4;
+    private static readonly float[] Table = Build();
+    // Taken here, so the table is built by whoever makes a resampler and never on the audio thread.
+    private readonly float[] _table = Table;
+    private readonly float[] _in = new float[(Taps + MostPerFrame) * Audio.Channels];
+    private double _at;
+
+    private static float[] Build()
+    {
+        var table = new float[(Phases + 1) * Taps];
+        for (var p = 0; p <= Phases; p++)
+        {
+            double sum = 0;
+            var row = table.AsSpan(p * Taps, Taps);
+            for (var i = 0; i < Taps; i++)
+            {
+                var x = i - (Taps / 2 - 1) - (double)p / Phases;
+                var w = x / (Taps / 2);
+                // Blackman window around the sinc.
+                var window = Math.Abs(w) >= 1 ? 0 : 0.42 + 0.5 * Math.Cos(Math.PI * w) + 0.08 * Math.Cos(2 * Math.PI * w);
+                var v = (x == 0 ? 1 : Math.Sin(Math.PI * x) / (Math.PI * x)) * window;
+                row[i] = (float)v;
+                sum += v;
+            }
+            for (var i = 0; i < Taps; i++) row[i] /= (float)sum;
+        }
+        return table;
+    }
+
+    /// <summary>Fills the frame, or returns false and takes nothing. Speed 1.001 plays 0.1 % faster.</summary>
+    public bool Read(Ring ring, Span<float> frame, double speed)
+    {
+        var count = frame.Length / Audio.Channels;
+        var end = _at + count * speed;
+        var take = (int)end;
+        if (!ring.Read(_in.AsSpan(Taps * Audio.Channels, take * Audio.Channels))) return false;
+        for (var i = 0; i < count; i++)
+        {
+            var place = _at + i * speed;
+            var whole = (int)place;
+            var fine = (place - whole) * Phases;
+            var phase = (int)fine;
+            var between = (float)(fine - phase);
+            var from = _in.AsSpan(whole * Audio.Channels, Taps * Audio.Channels);
+            ReadOnlySpan<float> a = _table.AsSpan(phase * Taps, Taps), b = _table.AsSpan((phase + 1) * Taps, Taps);
+            float left = 0, right = 0;
+            for (var t = 0; t < Taps; t++)
+            {
+                var k = a[t] + (b[t] - a[t]) * between;
+                left += from[t * 2] * k;
+                right += from[t * 2 + 1] * k;
+            }
+            frame[i * 2] = left;
+            frame[i * 2 + 1] = right;
+        }
+        _in.AsSpan(take * Audio.Channels, Taps * Audio.Channels).CopyTo(_in);
+        _at = end - take;
+        return true;
+    }
 }
 
 /// <summary>Linear gain ramp, 30 ms unless asked otherwise, so a change never clicks.</summary>

@@ -15,6 +15,8 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
 {
     public FakeTimeProvider Clock { get; } = new(now ?? new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero));
     public ConcurrentQueue<JsonElement> Orders { get; } = new();
+    public ConcurrentQueue<string> Asked { get; } = new();
+    public static readonly byte[] Png = [0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 1, 2, 3, 4];
 
     protected override void ConfigureWebHost(IWebHostBuilder web)
     {
@@ -23,10 +25,30 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
         {
             s.AddSingleton<TimeProvider>(Clock);
             s.AddHttpClient("engine").ConfigurePrimaryHttpMessageHandler(() => new Engine(Orders));
+            s.AddHttpClient("covers").ConfigurePrimaryHttpMessageHandler(() => new Shop(Asked));
         });
     }
 
     public HttpClient Visitor() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+
+    /// <summary>Knows three songs, in the form the real shop answers. One has a picture on a server that is not the shop's.</summary>
+    private sealed class Shop(ConcurrentQueue<string> asked) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+        {
+            var url = request.RequestUri!;
+            asked.Enqueue(Uri.UnescapeDataString(url.PathAndQuery));
+            if (url.Host != "itunes.apple.com") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) });
+            static object Song(string artist, string title, string art) => new { artistName = artist, trackName = title, artworkUrl100 = art };
+            object[] songs =
+            [
+                Song("sombr", "homewrecker", "https://is1-ssl.mzstatic.com/a/100x100bb.jpg"),
+                Song("Topic & Becky G", "SORRY PAPI", "https://is1-ssl.mzstatic.com/b/100x100bb.jpg"),
+                Song("Evil", "Elsewhere", "https://evil.example/100x100bb.jpg"),
+            ];
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { results = songs }), null, "text/javascript") });
+        }
+    }
 
     private sealed class Engine(ConcurrentQueue<JsonElement> orders) : HttpMessageHandler
     {
@@ -102,11 +124,12 @@ public sealed class ApiTests : IDisposable
         var server = Start();
         var admin = await Admin(server);
         var (nobody, _) = await Person(server, admin, "Nobody");
-        string[] open = ["/api/health", "/api/session", "/api/setup", "/api/login", "/api/logout"];
+        string[] open = ["/api/health", "/api/session", "/api/setup", "/api/login", "/api/logout", "/api/covers/{id}", "/api/logos/{id}"];
         // Read from the running server, so a new command without a check fails this test.
         var commands = server.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Select(e => (Path: "/" + e.RoutePattern.RawText!.Trim('/').Replace("{id:int}", "1").Replace("{name}", "x"), Method: e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods[0]))
-            .Where(e => e.Path.StartsWith("/api") && !open.Contains(e.Path)).ToArray();
+            .Where(e => !open.Contains("/" + e.RoutePattern.RawText!.Trim('/')))
+            .Select(e => (Path: "/" + e.RoutePattern.RawText!.Trim('/').Replace("{id:int}", "1").Replace("{name}", "x").Replace("{id}", "npo1"), Method: e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods[0]))
+            .Where(e => e.Path.StartsWith("/api")).ToArray();
         Assert.True(commands.Length >= 15, $"only {commands.Length} commands found");
         foreach (var (path, method) in commands)
         {
@@ -292,5 +315,125 @@ public sealed class ApiTests : IDisposable
         (await again.PostAsJsonAsync("/api/login", new { name = "Admin", password = Secret })).EnsureSuccessStatusCode();
         var log = (await again.GetFromJsonAsync<JsonElement[]>("/api/activity"))!.Select(a => $"{a.GetProperty("who")} {a.GetProperty("what")}").ToArray();
         Assert.Equal(["Admin saved the preset Canteen", "Admin chose Sky Radio", "Admin set the volume to 29", "Admin changed the equaliser", "Admin set up BingBong"], log);
+    }
+
+    // Every line was really sent by a station on 2026-12-15.
+    [Theory]
+    [InlineData("SLAM!", "Tate McRae - Housewife", "Housewife", "Tate McRae", true)]
+    [InlineData("Radio 10", "Bryan Adams - I'm Ready (MTV Unplugged Version)", "I'm Ready (MTV Unplugged Version)", "Bryan Adams", true)]
+    [InlineData("NPO Radio 2", "NPO Radio 2 - Met Morad - PowNed", "Met Morad", "PowNed", false)]
+    [InlineData("NPO Radio 1", "NPO Radio 1 - Langs de Lijn En Omstreken - EO,NOS", "Langs de Lijn En Omstreken", "EO, NOS", false)]
+    [InlineData("Qmusic", "Qmusic nieuws", "Qmusic nieuws", null, false)]
+    public void Track_text_of_real_stations_is_understood(string station, string sent, string title, string? artist, bool song) =>
+        Assert.Equal(new TrackText.Parts(title, artist, song), TrackText.Read(sent, station));
+
+    [Fact]
+    public void Text_without_a_track_shows_nothing()
+    {
+        Assert.Null(TrackText.Read("", "Qmusic"));
+        Assert.Null(TrackText.Read(" - ", "Qmusic"));
+    }
+
+    [Fact]
+    public async Task A_song_gets_its_cover_and_the_right_way_around()
+    {
+        var server = Start();
+        var page = server.Visitor();
+        var playing = server.Services.GetRequiredService<NowPlaying>();
+
+        // Qmusic sends the title first. The shop knows better.
+        playing.Hear("qmusic", "Homewrecker - SOMBR");
+        await Eventually(() => playing.Track?.Cover is not null);
+        Assert.Equal(("Homewrecker", "sombr"), (playing.Track!.Title, playing.Track.Artist));
+        var picture = await page.GetAsync(playing.Track.Cover);
+        Assert.Equal("image/png", picture.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(Server.Png, await picture.Content.ReadAsByteArrayAsync());
+        Assert.Contains(server.Asked, a => a.Contains("600x600bb"));
+
+        // From then on also for songs the shop does not know.
+        playing.Hear("qmusic", "Onbekend Lied - ONBEKENDE BAND");
+        await Eventually(() => playing.Track?.Title == "Onbekend Lied");
+        Assert.Equal("ONBEKENDE BAND", playing.Track!.Artist);
+        Assert.Null(playing.Track.Cover);
+
+        // Programmes are not songs, so nothing goes out for them.
+        playing.Hear("npo2", "NPO Radio 2 - Met Morad - PowNed");
+        await Eventually(() => playing.Track?.Title == "Met Morad");
+        Assert.DoesNotContain(server.Asked, a => a.Contains("Morad"));
+
+        // The same song again comes from memory.
+        playing.Hear("538", "TOPIC & BECKY G - SORRY PAPI");
+        await Eventually(() => playing.Track?.Cover is not null);
+        Assert.Equal("Topic & Becky G", playing.Track!.Artist);
+        var asked = server.Asked.Count;
+        playing.Hear(null, null);
+        await Eventually(() => playing.Track is null);
+        playing.Hear("538", "TOPIC & BECKY G - SORRY PAPI");
+        await Eventually(() => playing.Track?.Cover is not null);
+        Assert.Equal(asked, server.Asked.Count);
+
+        // A picture address outside the shop is never opened.
+        playing.Hear("slam", "Evil - Elsewhere");
+        await Eventually(() => playing.Track?.Artist == "Evil");
+        await Eventually(() => server.Asked.Any(a => a.Contains("Evil")));
+        await Task.Delay(200);
+        Assert.Null(playing.Track!.Cover);
+        Assert.Equal(HttpStatusCode.NotFound, (await page.GetAsync("/api/covers/nothing")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_station_logo_is_stored_shown_to_everyone_and_removed_with_the_station()
+    {
+        var server = Start();
+        var admin = await Admin(server);
+        Task<HttpResponseMessage> Send(byte[] b) => admin.PutAsync("/api/radio/stations/npo1/logo", new ByteArrayContent(b));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send("<svg onload='x'/>"u8.ToArray())).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Send(new byte[500_001])).StatusCode);
+        Assert.Null(Radio(server).Radio.Stations[0].Logo);
+        Assert.Equal(HttpStatusCode.OK, (await Send(Server.Png)).StatusCode);
+        Assert.Equal(Server.Png, await server.Visitor().GetByteArrayAsync("/api/logos/npo1"));
+
+        // A page that saves the list of stations can neither remove a logo nor make one up.
+        var radio = Radio(server).Radio;
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, "radio/stations", new { stations = radio.Stations.Select(s => s with { Logo = "made up" }), version = radio.PlanVersion }));
+        Assert.Equal(radio.Stations.Select(s => s.Logo), Radio(server).Radio.Stations.Select(s => s.Logo));
+
+        radio = Radio(server).Radio;
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, "radio/stations", new { stations = radio.Stations[1..], version = radio.PlanVersion }));
+        Assert.Equal(HttpStatusCode.NotFound, (await server.Visitor().GetAsync("/api/logos/npo1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(Server.Png)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync("/api/radio/stations/npo2/logo", new ByteArrayContent(Server.Png))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/radio/stations/npo2/logo")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await server.Visitor().GetAsync("/api/logos/npo2")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_slow_disk_does_not_hold_up_the_sound_and_a_failed_save_is_undone()
+    {
+        var server = Start();
+        var admin = await Admin(server);
+        float? Bass() => server.Orders.LastOrDefault() is { ValueKind: JsonValueKind.Object } o ? o.GetProperty("eq")[0].GetSingle() : null;
+        await Eventually(() => Bass() == 0);
+
+        using var other = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_data, "bingbong.db")}");
+        other.Open();
+        void Sql(string text)
+        {
+            using var command = other.CreateCommand();
+            command.CommandText = text;
+            command.ExecuteNonQuery();
+        }
+        Sql("BEGIN IMMEDIATE"); // Nobody else can save now.
+        var change = Put(admin, "radio/eq", new { gains = new float[] { 6, 0, 0, 0, 0, 0, 0, 0, 0, 0 } });
+        await Eventually(() => Bass() == 6);
+        Assert.False(change.IsCompleted); // The answer still means "saved".
+        Sql("COMMIT");
+        Assert.Equal(HttpStatusCode.OK, await change);
+
+        Sql("CREATE TRIGGER broken BEFORE UPDATE ON Settings BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        Assert.Equal(HttpStatusCode.InternalServerError, await Put(admin, "radio/eq", new { gains = new float[] { 9, 0, 0, 0, 0, 0, 0, 0, 0, 0 } }));
+        Assert.Equal(6, Radio(server).Radio.Eq[0]);
+        await Eventually(() => Bass() == 6);
     }
 }

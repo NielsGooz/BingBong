@@ -6,6 +6,8 @@ import type { Station } from "./stations";
 export type Signal = "off" | "connecting" | "on" | "lost";
 /** What the engine reports about itself, once a second and on every change. Null means unreachable. */
 export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean };
+/** What plays now, as far as the station tells. A programme has the broadcaster as artist. */
+export type Track = { stationId: string; title: string; artist: string | null; cover: string | null };
 export type Preset = { name: string; gains: number[] };
 export type Radio = {
   paused: boolean;
@@ -24,6 +26,7 @@ export type RadioView = { radio: Radio; stationId: string | null; revision: numb
 type On = {
   state: (s: EngineState | null) => void;
   radio?: (v: RadioView) => void;
+  track?: (t: Track | null) => void;
   /** Accounts or permissions changed. */
   session?: () => void;
   online?: (yes: boolean) => void;
@@ -48,6 +51,7 @@ export function follow(on: On) {
     live.peak = peak;
   });
   hub.on("radio", (v: RadioView) => on.radio?.(v));
+  hub.on("track", (t: Track | null) => on.track?.(t));
   hub.on("session", () => on.session?.());
   hub.onreconnecting(() => {
     on.online?.(false);

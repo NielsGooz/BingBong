@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { Artwork, logoOf } from "./artwork";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { engine, useEngine } from "@/lib/engine";
 import { colorFor } from "@/lib/stations";
@@ -11,11 +12,31 @@ const RESULT = {
   failed: "No playable stream at this address. Use the direct stream URL, not the station's web page.",
 };
 
+/** Makes any picture this browser can read small enough for a logo. */
+async function shrink(file: File): Promise<Blob | null> {
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(img.src);
+  }
+  const canvas = document.createElement("canvas");
+  const size = 320 / Math.max(img.naturalWidth, img.naturalHeight, 1);
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * size));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * size));
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((done) => canvas.toBlob(done, "image/webp", 0.92));
+}
+
 export function Stations({ close }: { close: () => void }) {
   const { stations, slots } = useEngine((s) => s);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [test, setTest] = useState<keyof typeof RESULT | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [doomed, setDoomed] = useState<string | null>(null);
 
   const remove = (id: string) => {
@@ -28,15 +49,38 @@ export function Stations({ close }: { close: () => void }) {
     <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent className="sheet wide">
         <DialogTitle>Stations</DialogTitle>
-        <DialogDescription>Add any radio stream that has a direct web address.</DialogDescription>
+        <DialogDescription>Add any radio stream that has a direct web address. Click a tile to choose a logo.</DialogDescription>
         <ul className="station-list">
           {stations.map((s) => {
             const used = slots.filter((x) => x.stationId === s.id).length;
             return (
               <li key={s.id}>
-                <i className="dot" style={{ background: s.color }} />
+                <label className="logo-tile" style={{ background: s.logo ? undefined : s.color }}>
+                  <Artwork src={logoOf(s)} logo />
+                  {!s.logo && <span aria-hidden>{s.name[0]}</span>}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label={`Logo of ${s.name}`}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      const picture = await shrink(file);
+                      setUnread(picture ? null : file.name);
+                      if (picture) void engine.setLogo(s.id, picture);
+                    }}
+                  />
+                </label>
                 <b>{s.name}</b>
-                <span>{new URL(s.url).hostname}</span>
+                <span>
+                  {new URL(s.url).hostname}
+                  {s.logo && (
+                    <button className="link" onClick={() => engine.setLogo(s.id, null)} aria-label={`Remove the logo of ${s.name}`}>
+                      Remove logo
+                    </button>
+                  )}
+                </span>
                 <button className={doomed === s.id ? "key danger" : "key"} onClick={() => remove(s.id)} aria-label={`Remove ${s.name}`}>
                   {doomed === s.id ? `Remove with ${used} planned ${used === 1 ? "block" : "blocks"}` : "Remove"}
                 </button>
@@ -44,6 +88,7 @@ export function Stations({ close }: { close: () => void }) {
             );
           })}
         </ul>
+        {unread && <p role="alert">{unread} is not a picture this browser can read.</p>}
         <form
           onSubmit={async (e) => {
             e.preventDefault();

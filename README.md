@@ -2,7 +2,7 @@
 
 Self-hosted radio for the whole company, with a week plan, a live equaliser and an intercom that sounds gloriously terrible.
 
-![The BingBong console playing a Dutch radio station](docs/console.png)
+![The BingBong console with the song, the album cover and the station on the display](docs/console.png)
 
 The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, or hold the red button and make an announcement.
 
@@ -12,6 +12,7 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 ## Features
 
 - Real radio streams, the same sound on every device. Eight Dutch stations are included, and you can add your own.
+- Song, artist and album cover on every screen, in step with the sound. Each station can have its own logo.
 - A strict week plan. Drag blocks to plan stations per day. An empty block is silence.
 - A 10-band equaliser with shared presets, volume and pause.
 - Accounts made in the app, with permissions per feature and an activity log. Listening needs no account.
@@ -27,7 +28,6 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 **Planned**
 
 - The intercom and announcements on the shared speaker.
-- Track title, station logo and album cover.
 - Sound effects and scheduled alarms, such as a break bell.
 - Your own music and playlists, for example for the company party.
 - A status page that proves the sound really plays.
@@ -43,10 +43,11 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 | Part | State |
 |---|---|
 | Radio, equaliser, volume, pause | Works for everyone at once. A change is heard in about 0.2 s. |
+| Song, artist, cover, station logo | Works with stations that send track text. All eight included stations do. |
 | Week plan | Works. The server follows it, also when no console is open. |
 | Accounts, permissions, activity log | Works. The server checks every command. |
 | Intercom and announcements | Preview in your own browser. |
-| Long runs | Not proven yet. A 24-hour test is still to come. |
+| Long runs | The engine corrects for stations with a slightly different clock. A 24-hour test is still to come. |
 
 ## Run the server
 
@@ -78,7 +79,11 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 ![The admin gives each person their own permissions](docs/users.png)
 
-**Backup.** Accounts, stations, week plan and log are in one Docker volume, `bingbong_api-data`. Stop the `api` service before you copy it.
+**Logos.** Click **Edit stations**, then the coloured tile of a station, and choose a picture. Any picture your browser can open works.
+
+**Album covers.** The server looks covers up in Apple's iTunes Search and sends only the artist and title. Your browsers get the cover from your own server. To switch this off, put `COVERS=` in `.env`.
+
+**Backup.** Accounts, stations, logos, week plan and log are in one Docker volume, `bingbong_api-data`. Stop the `api` service before you copy it.
 
 **Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. BingBong is made for a local network. Do not put it on the internet.
 
@@ -98,14 +103,14 @@ flowchart LR
 
 - The **engine** does all mixing and sound processing in frames of 20 ms. It keeps playing while the API restarts.
 - **MediaMTX** sends the sound to every browser with low delay.
-- The **API** keeps accounts, stations and the week plan. It checks every command and tells the engine what to play.
+- The **API** keeps accounts, stations and the week plan, and looks up album covers. It checks every command and tells the engine what to play.
 - **nginx** serves the Next.js console and handles HTTPS.
 
 ## Development
 
 | Command | What it does |
 |---|---|
-| `dotnet test engine.tests` | Tests the sound processing |
+| `dotnet test engine.tests -c Release` | Tests the sound processing |
 | `dotnet test api.tests` | Tests accounts, permissions and the week plan |
 | `pnpm --dir web test` | Tests the week plan and equaliser logic of the console |
 | `pnpm --dir web dev` | Starts the console on http://localhost:3000, connected to the server on this computer |
@@ -117,7 +122,7 @@ The engine and the API need the [.NET 10 SDK](https://dotnet.microsoft.com/downl
 
 ## Music rights
 
-BingBong does not include any music. Playing radio or music at work usually needs a licence. In the Netherlands that is Buma/Stemra and Sena. Station names belong to their owners, and BingBong is not connected to them.
+BingBong does not include any music. Playing radio or music at work usually needs a licence. In the Netherlands that is Buma/Stemra and Sena. Station names, logos and album covers belong to their owners, and BingBong is not connected to them. The song and cover in the pictures above are invented.
 
 ## License
 

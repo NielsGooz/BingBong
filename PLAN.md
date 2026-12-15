@@ -50,6 +50,7 @@ Each phase ends with passing checks in `verify.sh` and a commit.
 2. **Live console.** The console controls the engine: stations, strict week plan, EQ, volume, presets, pause. Two browsers stay in sync.
    First-time setup, users, permissions and the activity log, in SQLite. Done on 2026-12-15.
 3. **Now playing.** Drift correction for streams that run for days. Station logo, artist, title, album cover.
+   Done on 2026-12-15.
 4. **Sounds and own music.**
    - Sound effects: break bell, end of break, end of day, gong, alarm. Upload your own.
    - Alarms in the week plan, for example the break bell every workday at 10:00.
@@ -67,9 +68,19 @@ Measured on 2026-12-15 by reading the streams:
 - All eight default stations send track text (ICY `StreamTitle`).
 - NPO 1, 2 and 3FM also send the programme name between songs.
 - Qmusic sends title and artist the other way around, and marks its advert at connect with `adw_ad='true'`.
+- ffmpeg reports the text at the place in the stream where it changes, so one connection per station is enough.
+  The engine holds the text back until the sound of that place is played.
+- Text that starts with the station name is a programme. Anything else with a dash is "Artist - Title".
+- Qmusic and Sky Radio play an advert of about 25 s at every connect. No track is shown during that time.
 - No station sends a logo. Logos are uploaded per station.
-- Streams carry no album cover. The plan is to look it up by artist and title in the iTunes Search API.
-  That sends the track name to Apple, nothing else. Results are cached. No match shows the station logo.
+- Streams carry no album cover. The API looks it up by artist and title in the iTunes Search API.
+  That sends the track name to Apple, nothing else. Results are cached in memory. No match shows the station logo.
+  Of 26 songs sent in 15 minutes by the eight stations, 25 were found. The lookup also shows which way around a station writes.
+
+## Clocks
+
+A station's clock and ours are never equal. The engine keeps 2 s of each stream in hand and plays up to 0.2 % faster or
+slower to stay there. That is 3.5 cents at most, which nobody hears. Files have no clock, so they play unchanged.
 
 ## Open questions
 

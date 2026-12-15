@@ -23,6 +23,8 @@ builder.Services.AddHttpClient("engine", c =>
     c.BaseAddress = new Uri(builder.Configuration["ENGINE"] ?? "http://engine:8080");
     c.Timeout = Timeout.InfiniteTimeSpan; // The event stream never ends.
 });
+builder.Services.AddHttpClient("covers");
+builder.Services.AddSingleton<Covers>().AddSingleton<NowPlaying>().AddHostedService(s => s.GetRequiredService<NowPlaying>());
 builder.Services.AddHostedService<EngineRelay>().AddHostedService<EngineOrders>().AddHostedService<Broadcast>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -74,6 +76,10 @@ app.UseAuthentication();
 
 var api = app.MapGroup("/api");
 api.MapGet("/health", (Latest latest) => latest.Engine is { } e ? Results.Ok(e) : Results.Json(new { engine = "unreachable" }, statusCode: 503));
+
+// Pictures are for everyone who listens. The address changes with the picture, so browsers may keep it.
+api.MapGet("/covers/{id}", (string id, HttpContext http, Covers covers) => covers.Get(id) is { } p ? Picture(http, p.Type, p.Bytes) : Results.NotFound());
+api.MapGet("/logos/{id}", (string id, HttpContext http, Radio radio) => radio.Logo(id) is { } p ? Picture(http, p.Type, p.Bytes) : Results.NotFound());
 
 // ---------------------------------------------------------------- session
 
@@ -145,6 +151,16 @@ plan.MapPut("/stations", (StationsBody b, HttpContext http, Radio radio, Activit
     var removed = before.ExceptBy(b.Stations.Select(s => s.Id), s => s.Id).Select(s => $"removed {s.Name}");
     log.Write(Me(http)!, "stations", string.Join(", ", added.Concat(removed)) is { Length: > 0 } text ? text : "changed the stations");
 });
+plan.MapPut("/stations/{id}/logo", async (string id, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    const int most = 500_000;
+    if (http.Request.ContentLength is not (> 0 and <= most)) throw new Refused("A logo can be 500 kB at most.", 413);
+    var bytes = new byte[http.Request.ContentLength.Value];
+    await http.Request.Body.ReadExactlyAsync(bytes, http.RequestAborted);
+    log.Write(Me(http)!, "stations", $"changed the logo of {radio.SetLogo(id, bytes).Name}");
+});
+plan.MapDelete("/stations/{id}/logo", (string id, HttpContext http, Radio radio, ActivityLog log) =>
+    log.Write(Me(http)!, "stations", $"removed the logo of {radio.SetLogo(id, null).Name}"));
 api.MapPost("/stations/test", async (TestBody b, IHttpClientFactory http, CancellationToken stop) =>
 {
     using var answer = await http.CreateClient("engine").PostAsJsonAsync("/probe", new { url = b.Url }, stop);
@@ -185,6 +201,12 @@ api.MapGet("/activity", (ActivityLog log) => log.Latest()).AddEndpointFilter(Nee
 
 app.MapHub<RadioHub>("/hub");
 app.Run();
+
+static IResult Picture(HttpContext http, string type, byte[] bytes)
+{
+    http.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    return Results.Bytes(bytes, type);
+}
 
 static User? Me(HttpContext http) => http.Items["user"] as User;
 

@@ -33,6 +33,12 @@ location ~ ^/hub(/|$) {
   proxy_read_timeout 1h;
   proxy_buffering off;
 }
+# Album covers and station logos. Reading only, also over plain HTTP.
+location ~ ^/api/(covers|logos)/[A-Za-z0-9-]+$ {
+  limit_except GET { deny all; }
+  set $api http://api:8080;
+  proxy_pass $api;
+}
 # Publishing (WHIP) is not passed on.
 location ~ ^/live/[a-z0-9-]+/whep(/|$) {
   set $media http://mediamtx:8889;

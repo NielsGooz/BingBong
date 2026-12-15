@@ -53,4 +53,9 @@ export function playStream(on: (link: Link, playing: boolean) => void) {
     },
   };
 }
+/** Title and cover on the lock screen and on the media keys of this device. */
+export function tellDevice(title: string, artist: string, picture: string | null) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album: "BingBong", artwork: picture ? [{ src: new URL(picture, location.href).href }] : [] });
+}
 export type Player = ReturnType<typeof playStream>;

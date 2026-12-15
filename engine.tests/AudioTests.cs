@@ -141,7 +141,8 @@ public class AudioTests
         ring.Write(Sine(200, 0.8f, 60));
         var mixer = Playing(ring, live: true, Audio.Frame, paused: true);
         Assert.Equal(0, Render(mixer, 20).Max(Math.Abs));
-        Assert.Equal(Audio.Frame * 40, ring.Count);
+        // Drift correction takes one sample pair more or less.
+        Assert.InRange(ring.Count, Audio.Frame * 40 - 4, Audio.Frame * 40 + 4);
     }
 
     [Fact]
@@ -163,13 +164,15 @@ public class AudioTests
         Assert.True(Render(mixer, 5).Max(Math.Abs) > 0.7f);
     }
 
-    [Fact]
-    public async Task Loop_keeps_time_and_does_not_allocate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Loop_keeps_time_and_does_not_allocate(bool live)
     {
         var input = new Ring(Audio.Frame * 512);
         input.Write(Sine(440, 0.5f, 500));
         var output = new Ring(Audio.Frame * 512);
-        var mixer = Playing(input, live: false, Audio.Frame);
+        var mixer = Playing(input, live, Audio.Frame);
         var loop = new AudioLoop(mixer, output);
         var clock = Stopwatch.StartNew();
         await loop.StartAsync(default);
@@ -216,7 +219,7 @@ public class AudioTests
     {
         var ring = new Ring(Audio.Frame * 128);
         ring.Write(Sine(100, 0.1f, 100));
-        var mixer = Playing(ring, live: true, Audio.Frame);
+        var mixer = Playing(ring, live: false, Audio.Frame);
         Render(mixer, 10);
         mixer.Mix = new(false, 1, [.. Flat.Select(_ => 12f)]);
         var change = Render(mixer, 4);
@@ -224,6 +227,25 @@ public class AudioTests
         // A click is a step larger than the loud sound itself makes.
         Assert.True(Step(change) <= Step(after) * 1.1f, $"click: {Step(change)} against {Step(after)}");
         Assert.True(after.Max(Math.Abs) <= Limiter.Ceiling + 1e-4f);
+    }
+
+    [Fact]
+    public void Moving_every_fader_does_not_click_at_any_moment_of_the_wave()
+    {
+        for (var skip = 0; skip < 480; skip += 40)
+        {
+            var ring = new Ring(Audio.Frame * 128);
+            ring.Write(Sine(100, 0.1f, 100));
+            if (skip > 0) ring.Read(new float[skip * 2]);
+            var mixer = Playing(ring, live: true, Audio.Frame);
+            Render(mixer, 10);
+            mixer.Mix = new(false, 1, [.. Flat.Select(_ => 12f)]);
+            var s = Render(mixer, 4);
+            // The bend of the wave. A jump shows up here at once, a tone that only gets louder does not.
+            float bend = 0;
+            for (var i = 4; i < s.Length; i++) bend = Math.Max(bend, Math.Abs(s[i] - 2 * s[i - 2] + s[i - 4]));
+            Assert.True(bend < 0.002f, $"click: {bend} at {skip}");
+        }
     }
 
     [Fact]
@@ -303,5 +325,82 @@ public class AudioTests
         Render(mixer, 60);
         Assert.Equal(0.4f, Render(mixer, 5).Max(Math.Abs), 2);
         Assert.All(decks, d => Assert.False(d.InUse));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(1000)]
+    [InlineData(10000)]
+    [InlineData(16000)]
+    public void Playing_faster_or_slower_keeps_the_sound_clean(double hz)
+    {
+        foreach (var speed in (double[])[1 - Resampler.Limit, 1, 1.00005, 1 + Resampler.Limit])
+        {
+            const int frames = 150;
+            var ring = new Ring(Audio.Frame * 200);
+            ring.Write(Sine(hz, 0.5f, 160));
+            var resampler = new Resampler();
+            var s = new float[Audio.Frame * frames];
+            for (var i = 0; i < frames; i++) Assert.True(resampler.Read(ring, s.AsSpan(i * Audio.Frame, Audio.Frame), speed));
+            // Take the pure tone out, by least squares. What is left is noise and distortion.
+            double ss = 0, cc = 0, sc = 0, sy = 0, cy = 0;
+            var w = 2 * Math.PI * hz * speed / Audio.Rate;
+            const int skip = 200;
+            var n = s.Length / 2;
+            for (var i = skip; i < n; i++)
+            {
+                double a = Math.Sin(w * i), b = Math.Cos(w * i);
+                ss += a * a; cc += b * b; sc += a * b; sy += a * s[i * 2]; cy += b * s[i * 2];
+            }
+            var det = ss * cc - sc * sc;
+            double p = (sy * cc - cy * sc) / det, q = (cy * ss - sy * sc) / det, rest = 0;
+            for (var i = skip; i < n; i++) rest += Math.Pow(s[i * 2] - p * Math.Sin(w * i) - q * Math.Cos(w * i), 2);
+            var level = Math.Sqrt(p * p + q * q);
+            var noise = 20 * Math.Log10(Math.Sqrt(rest / (n - skip)) / (level / Math.Sqrt(2)));
+            Assert.Equal(0, 20 * Math.Log10(level / 0.5), 0.1);
+            Assert.True(noise < -80, $"{hz} Hz at {speed}: noise {noise:0.0} dB");
+            Assert.InRange((ring.Written - ring.Consumed) / 2, 160 * 960 - frames * 960 * speed - 2, 160 * 960 - frames * 960 * speed + 2);
+        }
+    }
+
+    [Theory]
+    [InlineData(1000e-6, 1.0)]
+    [InlineData(-1000e-6, 1.0)]
+    [InlineData(0, 5.0)]
+    public void A_station_with_another_clock_never_runs_the_buffer_empty_or_full(double drift, double burst)
+    {
+        var ring = new Ring(Audio.Rate * Audio.Channels * 8);
+        var deck = new Deck(ring, true, Audio.Rate * Audio.Channels);
+        ring.Write(new float[(int)(Audio.Rate * burst) * Audio.Channels]);
+        float[] mix = new float[Audio.Frame], scratch = new float[Audio.Frame], chunk = new float[Audio.Frame * 60];
+        double owed = 0, least = 99, most = 0;
+        // 0.1 % is ten times worse than a normal clock. In two hours that is 7 s, far more than the buffer holds.
+        const int frames = 2 * 3600 * Audio.FramesPerSecond;
+        for (var i = 0; i < frames; i++)
+        {
+            // The network delivers in lumps of half a second.
+            owed += Audio.Frame / Audio.Channels * (1 + drift);
+            if (i % 25 == 24)
+            {
+                var pairs = (int)owed;
+                owed -= pairs;
+                Assert.True(ring.Write(chunk.AsSpan(0, pairs * Audio.Channels)));
+            }
+            deck.AddTo(mix, scratch, true, false);
+            if (i < frames / 2) continue;
+            least = Math.Min(least, deck.InHand);
+            most = Math.Max(most, deck.InHand);
+        }
+        Assert.Equal(0, deck.Underruns);
+        Assert.InRange(least, Deck.Target - 0.8, Deck.Target + 0.8);
+        Assert.InRange(most, Deck.Target - 0.8, Deck.Target + 0.8);
+    }
+
+    [Fact]
+    public void Track_text_is_read_in_both_encodings()
+    {
+        static string Sent(System.Text.Encoding e, string s) => System.Text.Encoding.Latin1.GetString(e.GetBytes(s));
+        Assert.Equal("Beyoncé - Déjà Vu", Ffmpeg.Readable(Sent(System.Text.Encoding.UTF8, "Beyoncé - Déjà Vu")));
+        Assert.Equal("Beyoncé - Déjà Vu", Ffmpeg.Readable(Sent(System.Text.Encoding.Latin1, "Beyoncé - Déjà Vu")));
     }
 }

@@ -6,7 +6,7 @@ Company web radio: shared sound, strict week plan, intercom. Read PLAN.md for de
 
 - `./verify.sh` runs every check. It must pass before a phase is committed.
 - `docker compose up -d --build` starts the server. Copy `.env.example` to `.env` first.
-- `dotnet test engine.tests` runs the sound tests, `dotnet test api.tests` the accounts, permissions and week plan.
+- `dotnet test engine.tests -c Release` runs the sound tests, `dotnet test api.tests` the accounts, permissions and week plan.
 - `dotnet tool restore`, then `DATA=/tmp/x dotnet ef migrations add <Name> --project api` after a change in `api/Data.cs`. Never edit a migration that was released.
 - `pnpm --dir web dev` starts the console on http://localhost:3000, connected to the server on https://localhost (or `SERVER`).
 - The browser tests need the test containers and an empty database, so `verify.sh` starts them.
@@ -21,6 +21,7 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 
 - `engine/` owns all mixing and sound processing. It keeps playing when the API is down.
 - `api/` owns accounts, stations, week plan and the activity log. It is the only client of the engine, and sends the full set of orders each time. The engine stores the last set and plays on without the API.
+- `api/NowPlaying.cs` reads the track text and looks up covers. Pages never load pictures from outside.
 - `web/` is a static Next.js export, served by nginx with TLS.
 - `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` is a preview: talking and announcing are heard in that browser only.
 - `/speaker` plays the stream. Listening needs no account and works over plain HTTP.
@@ -31,11 +32,14 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 - On the audio thread: no allocations, no locks, no I/O, no logging. A test checks the allocations.
 - Every source has a ring buffer. A dead source is silence, never a crash.
 - Every gain change ramps over 30 ms.
+- Live sources go through `Resampler`, which keeps 2 s in the buffer. Build tables before the audio thread needs them.
+- Track text travels with the sound: `Decoder.Title` changes when the sound of that place is played.
 - ffmpeg is supervised: restart with backoff, kill after 8 s without progress.
 
 ## Product rules
 
 - The week plan is strict. While it is on, an empty block is silence and nobody can pick a station.
+- A change goes to the engine first and to the disk second. Saving can take seconds on a busy computer.
 - The server checks permissions on every command. The console only hides what is not allowed. A test finds commands without a check.
 - The SignalR hub is for listening only. Commands are HTTP requests.
 - Never say sound works because code compiles. Measure it.

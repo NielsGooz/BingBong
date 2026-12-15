@@ -17,12 +17,13 @@ public sealed class Latest
 }
 
 /// <summary>Listening only. Commands are HTTP requests, so every single one passes the permission check.</summary>
-public sealed class RadioHub(Latest latest, Radio radio) : Hub
+public sealed class RadioHub(Latest latest, Radio radio, NowPlaying playing) : Hub
 {
     public override async Task OnConnectedAsync()
     {
         await Clients.Caller.SendAsync("radio", radio.View);
         await Clients.Caller.SendAsync("state", latest.Engine);
+        await Clients.Caller.SendAsync("track", playing.Track);
     }
 }
 
@@ -73,7 +74,7 @@ public sealed class EngineOrders(IHttpClientFactory http, Radio radio, Latest la
 }
 
 /// <summary>Reads the engine's event stream and passes it on to every open page.</summary>
-public sealed class EngineRelay(IHttpClientFactory http, IHubContext<RadioHub> hub, Latest latest, ILogger<EngineRelay> log) : BackgroundService
+public sealed class EngineRelay(IHttpClientFactory http, IHubContext<RadioHub> hub, Latest latest, NowPlaying playing, ILogger<EngineRelay> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -105,7 +106,11 @@ public sealed class EngineRelay(IHttpClientFactory http, IHubContext<RadioHub> h
         await foreach (var item in SseParser.Create(stream, (_, data) => JsonSerializer.Deserialize<JsonElement>(data)).EnumerateAsync(quiet.Token))
         {
             quiet.CancelAfter(5000);
-            if (item.EventType == "state") latest.Engine = item.Data;
+            if (item.EventType == "state")
+            {
+                latest.Engine = item.Data;
+                playing.Hear(item.Data.GetProperty("sourceId").GetString(), item.Data.GetProperty("title").GetString());
+            }
             await hub.Clients.All.SendAsync(item.EventType, item.Data, stop);
         }
     }

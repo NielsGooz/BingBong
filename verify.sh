@@ -10,7 +10,7 @@ dc() { docker compose -f compose.yaml -f compose.verify.yaml "$@"; }
 step() { printf '\n== %s\n' "$*"; }
 
 step "Engine: sound tests"
-dotnet test engine.tests --nologo -v q
+dotnet test engine.tests -c Release --nologo -v q
 
 step "API: accounts, permissions and week plan"
 dotnet test api.tests --nologo -v q
