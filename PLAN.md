@@ -47,9 +47,9 @@ Listening and looking are open to everyone on the company network. Everything th
 Each phase ends with passing checks in `verify.sh` and a commit.
 
 1. **Shared engine.** One file, engine, ffmpeg, MediaMTX, browser. `/speaker` page with real VU meters and pause. **STOP: listen, also on a locked iPhone.**
-2. **Live console.** The console controls the engine: EQ, volume, presets, pause. Two browsers stay in sync.
-   First-time setup, users, permissions and the activity log, in SQLite.
-3. **Stations and plan.** Dutch streams in the engine, with drift correction. Strict week plan on the server. Now playing: station logo, artist, title, album cover.
+2. **Live console.** The console controls the engine: stations, strict week plan, EQ, volume, presets, pause. Two browsers stay in sync.
+   First-time setup, users, permissions and the activity log, in SQLite. Done on 2026-12-15.
+3. **Now playing.** Drift correction for streams that run for days. Station logo, artist, title, album cover.
 4. **Sounds and own music.**
    - Sound effects: break bell, end of break, end of day, gong, alarm. Upload your own.
    - Alarms in the week plan, for example the break bell every workday at 10:00.

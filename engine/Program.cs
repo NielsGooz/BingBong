@@ -8,56 +8,67 @@ builder.Logging.ClearProviders().AddJsonConsole();
 // Event streams never end by themselves, so a restart must not wait for them.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 
-var source = builder.Configuration["SOURCE"] is { Length: > 0 } s ? s : throw new InvalidOperationException("Set SOURCE to a file or a stream URL.");
 var target = builder.Configuration["TARGET"] ?? "rtsp://mediamtx:8554/live/everywhere";
 var stateFile = Path.Combine(builder.Configuration["DATA"] ?? "/data", "engine.json");
-
-var input = new Ring(Audio.Rate * Audio.Channels * 4);
 var output = new Ring(Audio.Frame * 16);
-// A stream needs 1 s in hand against network hiccups. A file does not.
-var mixer = new Mixer(input, Decoder.IsLive(source), Decoder.IsLive(source) ? Audio.Rate * Audio.Channels : Audio.Frame * 4)
-{
-    Paused = Saved.Load(stateFile).Paused,
-};
 
 builder.Services
-    .AddSingleton(mixer)
-    .AddSingleton(sp => new AudioLoop(mixer, output))
-    .AddSingleton(sp => new Decoder(source, input, sp.GetRequiredService<ILogger<Decoder>>()))
+    .AddSingleton<Mixer>()
+    .AddSingleton<Player>()
+    .AddSingleton(sp => new AudioLoop(sp.GetRequiredService<Mixer>(), output))
     .AddSingleton(sp => new Encoder(target, output, sp.GetRequiredService<ILogger<Encoder>>()))
     .AddHostedService(sp => sp.GetRequiredService<AudioLoop>())
-    .AddHostedService(sp => sp.GetRequiredService<Decoder>())
+    .AddHostedService(sp => sp.GetRequiredService<Player>())
     .AddHostedService(sp => sp.GetRequiredService<Encoder>());
 
 var app = builder.Build();
+var mixer = app.Services.GetRequiredService<Mixer>();
+var player = app.Services.GetRequiredService<Player>();
 var loop = app.Services.GetRequiredService<AudioLoop>();
-var decoder = app.Services.GetRequiredService<Decoder>();
 var encoder = app.Services.GetRequiredService<Encoder>();
-
-EngineState State() => new(
-    mixer.Paused, mixer.Sounding, decoder.Running, encoder.Running, loop.Frames, loop.Skipped, loop.Dropped,
-    mixer.Underruns, decoder.Restarts, encoder.Restarts, loop.Allocated, Math.Round(loop.SlowestMs, 2));
+var gate = new Lock();
+var token = "";
+// The engine remembers its last orders, so it plays on after a restart without the API.
+if (Desired.Load(stateFile) is { } saved) Apply(saved);
 
 // Internal only. nginx does not expose the engine, the API is its only client.
 app.MapGet("/healthz", () => loop.Alive && encoder.Running ? Results.Ok(State()) : Results.Json(State(), statusCode: 503));
-app.MapPut("/paused", (PausedRequest body) =>
+app.MapPut("/desired", (Desired body) =>
 {
-    mixer.Paused = body.Paused;
-    Saved.Store(stateFile, new Saved(body.Paused));
+    if (body.Problem() is { } problem) return Results.BadRequest(problem);
+    lock (gate)
+    {
+        Apply(body);
+        body.Store(stateFile);
+    }
     return Results.Ok(State());
 });
+app.MapPost("/probe", async (ProbeRequest body, CancellationToken stop) =>
+    Decoder.IsLive(body.Url) ? Results.Ok(new { result = await Probe.Listen(body.Url, stop) }) : Results.BadRequest());
 app.MapGet("/events", (CancellationToken stop) => TypedResults.ServerSentEvents(Events(stop)));
 app.Run();
+
+void Apply(Desired d)
+{
+    mixer.Mix = new Mix(d.Paused, d.Volume, d.Eq);
+    player.Tune(d.Source);
+    token = d.Token;
+}
+
+EngineState State() => new(
+    token, mixer.Mix.Paused, player.Signal, player.Source?.Id, encoder.Running, loop.Frames, loop.Skipped, loop.Dropped,
+    player.Underruns, encoder.Restarts, loop.Allocated, Math.Round(loop.SlowestMs, 2));
 
 async IAsyncEnumerable<SseItem<JsonElement>> Events([EnumeratorCancellation] CancellationToken stop)
 {
     using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(45));
-    bool? paused = null;
+    var last = "";
     for (var n = 0; await timer.WaitForNextTickAsync(stop); n++)
     {
-        if (n % 22 == 0 || paused != mixer.Paused)
+        var key = token + player.Signal;
+        if (n % 22 == 0 || key != last)
         {
-            paused = mixer.Paused;
+            last = key;
             yield return new(JsonSerializer.SerializeToElement(State(), JsonSerializerOptions.Web), "state");
         }
         var (left, right, peak) = mixer.Levels;
@@ -65,30 +76,36 @@ async IAsyncEnumerable<SseItem<JsonElement>> Events([EnumeratorCancellation] Can
     }
 }
 
-public record PausedRequest(bool Paused);
+public record ProbeRequest(string Url);
 public record EngineState(
-    bool Paused, bool Sounding, bool Decoder, bool Encoder, long Frames, long Skipped, long Dropped,
-    long Underruns, int DecoderRestarts, int EncoderRestarts, long AudioThreadAllocated, double SlowestFrameMs);
+    string Token, bool Paused, string Signal, string? SourceId, bool Encoder, long Frames, long Skipped, long Dropped,
+    long Underruns, int EncoderRestarts, long AudioThreadAllocated, double SlowestFrameMs);
 
-/// <summary>What the engine remembers itself, so it plays on without the API.</summary>
-public record Saved(bool Paused = false)
+/// <summary>The full set of orders from the API. Token names this set, so the API can see whether the engine has it.</summary>
+public record Desired(string Token, bool Paused, float Volume, float[] Eq, Source? Source)
 {
-    public static Saved Load(string file)
+    public string? Problem() =>
+        Volume is not (>= 0 and <= 1) ? "volume must be 0 to 1"
+        : Eq is not { Length: Equaliser.Bands } || !Eq.All(g => Math.Abs(g) <= Equaliser.Max) ? "eq must be 10 gains of -12 to 12"
+        : Source is not null && !Decoder.IsLive(Source.Url) ? "the source must be an http address"
+        : null;
+
+    public static Desired? Load(string file)
     {
         try
         {
-            return JsonSerializer.Deserialize<Saved>(File.ReadAllText(file)) ?? new();
+            return JsonSerializer.Deserialize<Desired>(File.ReadAllText(file)) is { } d && d.Problem() is null ? d : null;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
-            return new();
+            return null;
         }
     }
 
-    public static void Store(string file, Saved value)
+    public void Store(string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(value));
+        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(this));
         File.Move(file + ".tmp", file, overwrite: true);
     }
 }

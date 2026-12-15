@@ -1,53 +1,70 @@
 "use client";
-import { PauseIcon, PlayIcon } from "lucide-react";
+import { HeadphonesIcon, PauseIcon, PlayIcon, UserIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import { Account, Activity, Setup, SignIn, Users } from "./account";
 import { Announce, Talk, Volume } from "./desk";
 import { Equaliser, Meters } from "./levels";
 import { Stations } from "./stations";
 import { Tuner } from "./tuner";
 import { Week } from "./week";
-import { engine, useEngine } from "@/lib/engine";
+import { connect, engine, readSession, useEngine, useMay } from "@/lib/engine";
 
 const TABS = [
   ["sound", "Sound"],
   ["say", "Announce"],
   ["week", "Week"],
 ] as const;
+type Panel = "stations" | "signin" | "account" | "users" | "activity";
 
 export function Console() {
-  const power = useEngine((s) => s.power);
+  const setup = useEngine((s) => s.setup);
+  useEffect(() => {
+    void readSession();
+    return connect();
+  }, []);
+  return setup ? <Setup /> : <Desk />;
+}
+
+function Desk() {
+  const sounding = useEngine((s) => s.engine?.signal === "on" && !s.paused);
   const paused = useEngine((s) => s.paused);
+  const listening = useEngine((s) => s.listening);
+  const waiting = useEngine((s) => s.listening && s.link === "on" && !s.playing);
+  const me = useEngine((s) => s.me);
+  const music = useMay("music");
   const talk = useEngine((s) => s.talk);
   const lamp = useEngine((s) => s.stations.find((x) => x.id === s.stationId)?.color ?? "#ffb85c");
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("sound");
-  const [stations, setStations] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const close = () => setPanel(null);
   // On the root, so dialogs outside the rack get the colour too.
   const onAir = talk === "recording" || talk === "sending";
-  const light = onAir ? "#ff4a36" : power ? lamp : "#ffb85c";
+  const light = onAir ? "#ff4a36" : sounding ? lamp : "#ffb85c";
   useEffect(() => document.documentElement.style.setProperty("--lamp", light), [light]);
   const go = (t: typeof tab) => {
     if (!document.startViewTransition) return setTab(t);
     document.startViewTransition(() => flushSync(() => setTab(t)));
   };
   return (
-    <main className="rack" data-power={power} data-talk={talk} data-tab={tab}>
+    <main className="rack" data-power={sounding} data-talk={talk} data-tab={tab}>
       <header className="top">
         <span className="badge">BingBong</span>
         <span className="zone">Everywhere</span>
-        <span className="preview">
-          Preview<span>, this device only</span>
-        </span>
-        <button className="key pause" aria-pressed={paused} onClick={() => engine.setPaused(!paused)}>
+        <button className="key pause" aria-pressed={paused} disabled={!music} onClick={() => engine.setPaused(!paused)}>
           {paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />}
           <span>{paused ? "Resume" : "Pause"}</span>
         </button>
-        <button className="power" aria-pressed={power} onClick={() => engine.power()}>
-          <i aria-hidden />
-          {power ? "Listening" : "Switch on"}
+        <button className="power" aria-pressed={listening} onClick={engine.listen}>
+          <HeadphonesIcon aria-hidden />
+          <span>{waiting ? "Start sound" : listening ? "Listening" : "Listen here"}</span>
+        </button>
+        <button className={me ? "key who" : "key who primary"} onClick={() => setPanel(me ? "account" : "signin")}>
+          <UserIcon aria-hidden />
+          <span>{me?.name ?? "Sign in"}</span>
         </button>
       </header>
-      <Tuner onStations={() => setStations(true)} />
+      <Tuner onStations={() => setPanel("stations")} />
       <nav className="tabs" aria-label="Panels">
         {TABS.map(([id, name]) => (
           <button key={id} aria-pressed={tab === id} onClick={() => go(id)}>
@@ -56,7 +73,7 @@ export function Console() {
         ))}
       </nav>
       <div className="levels" data-panel="sound">
-        <Meters power={power} />
+        <Meters power={sounding} />
         <Equaliser />
       </div>
       <Talk />
@@ -69,7 +86,11 @@ export function Console() {
       <div className="plan" data-panel="week">
         <Week />
       </div>
-      {stations && <Stations close={() => setStations(false)} />}
+      {panel === "stations" && <Stations close={close} />}
+      {panel === "signin" && <SignIn close={close} />}
+      {panel === "account" && <Account close={close} go={setPanel} />}
+      {panel === "users" && <Users close={close} />}
+      {panel === "activity" && <Activity close={close} />}
     </main>
   );
 }

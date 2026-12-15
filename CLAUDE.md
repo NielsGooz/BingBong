@@ -6,22 +6,24 @@ Company web radio: shared sound, strict week plan, intercom. Read PLAN.md for de
 
 - `./verify.sh` runs every check. It must pass before a phase is committed.
 - `docker compose up -d --build` starts the server. Copy `.env.example` to `.env` first.
-- `dotnet test engine.tests` runs the sound tests only.
-- `pnpm --dir web dev` starts the console on http://localhost:3000.
-- `CHANNEL=msedge pnpm --dir web e2e` runs the console tests with the installed Edge.
+- `dotnet test engine.tests` runs the sound tests, `dotnet test api.tests` the accounts, permissions and week plan.
+- `dotnet tool restore`, then `DATA=/tmp/x dotnet ef migrations add <Name> --project api` after a change in `api/Data.cs`. Never edit a migration that was released.
+- `pnpm --dir web dev` starts the console on http://localhost:3000, connected to the server on https://localhost (or `SERVER`).
+- The browser tests need the test containers and an empty database, so `verify.sh` starts them.
 
 ## Architecture
 
 ```
-radio stream or file -> ffmpeg -> engine (.NET) -> ffmpeg (Opus) -> RTSP -> MediaMTX -> WHEP -> browsers
+radio stream -> ffmpeg -> engine (.NET) -> ffmpeg (Opus) -> RTSP -> MediaMTX -> WHEP -> browsers
+pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
                                   engine -> event stream -> api -> SignalR -> pages
 ```
 
 - `engine/` owns all mixing and sound processing. It keeps playing when the API is down.
-- `api/` passes engine state to pages. It is the only client of the engine.
+- `api/` owns accounts, stations, week plan and the activity log. It is the only client of the engine, and sends the full set of orders each time. The engine stores the last set and plays on without the API.
 - `web/` is a static Next.js export, served by nginx with TLS.
-- `web/lib/engine.ts` is the preview engine: the console still plays in the browser only. Phase 2 replaces it.
-- `/speaker` plays the real shared stream.
+- `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` is a preview: talking and announcing are heard in that browser only.
+- `/speaker` plays the stream. Listening needs no account and works over plain HTTP.
 
 ## Engine rules
 
@@ -34,6 +36,7 @@ radio stream or file -> ffmpeg -> engine (.NET) -> ffmpeg (Opus) -> RTSP -> Medi
 ## Product rules
 
 - The week plan is strict. While it is on, an empty block is silence and nobody can pick a station.
-- The server checks permissions on every command. The console only hides what is not allowed.
+- The server checks permissions on every command. The console only hides what is not allowed. A test finds commands without a check.
+- The SignalR hub is for listening only. Commands are HTTP requests.
 - Never say sound works because code compiles. Measure it.
 - Do not weaken a check to make it pass.

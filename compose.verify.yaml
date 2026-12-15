@@ -1,10 +1,10 @@
-# Test run next to a normal one: own project name, own ports, a generated tone as source.
+# Test run next to a normal one: own project name, own ports, own empty database, test tones as stations.
 name: bingbong-verify
 services:
   engine:
-    environment:
-      SOURCE: /media/verify/tone.wav
-    volumes:
-      - ./media/verify:/media/verify:ro
     ports:
-      - "127.0.0.1:18080:8080" # Lets the tests time a change from the moment the engine has it.
+      - "127.0.0.1:18080:8080" # Lets the tests read the engine's own counters.
+  tones:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./media/verify:/usr/share/nginx/html:ro

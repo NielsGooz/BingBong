@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createGlass } from "@/lib/glass";
-import { engine, planText, useEngine } from "@/lib/engine";
+import { engine, planText, useEngine, useMay } from "@/lib/engine";
 import { onFrame } from "@/lib/live";
 import { amsterdam, DAYS, hhmm } from "@/lib/schedule";
 
@@ -9,7 +9,11 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2),
 
 export function Tuner({ onStations }: { onStations: () => void }) {
   const s = useEngine((x) => x);
-  const { stations, stationId, power, signal, paused, scheduleOn, talk } = s;
+  const { stations, stationId, paused, planOn, talk } = s;
+  const signal = s.engine?.signal ?? "off";
+  const power = signal === "on" && !paused;
+  const music = useMay("music");
+  const mayPlan = useMay("plan");
   const index = stations.findIndex((x) => x.id === stationId);
   const station = stations[index];
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -30,7 +34,7 @@ export function Tuner({ onStations }: { onStations: () => void }) {
     target.current = {
       x: index < 0 ? 0.5 : (index + 0.5) / n,
       lamp: rgb(station?.color ?? "#ffb85c"),
-      power: power ? (signal === "on" ? 1 : 0.35) : 0.62,
+      power: power ? 1 : signal === "connecting" ? 0.35 : 0.62,
       onair: talk === "recording" || talk === "sending" ? 1 : 0,
     };
   }, [index, n, station, power, signal, talk]);
@@ -87,7 +91,7 @@ export function Tuner({ onStations }: { onStations: () => void }) {
     if (drag.current === null) return;
     const i = Math.min(n - 1, Math.floor(at(e) * n));
     drag.current = null;
-    if (stations[i].id !== stationId || !power) void engine.tune(stations[i].id);
+    if (stations[i] && (stations[i].id !== stationId || paused)) void engine.tune(stations[i].id);
   };
 
   const clock = now && amsterdam(now);
@@ -96,14 +100,16 @@ export function Tuner({ onStations }: { onStations: () => void }) {
   const status =
     talk === "recording" ? "Let go of the button to send."
     : talk === "sending" ? "The music comes back by itself."
-    : !power ? "Switch on to listen."
+    : !s.online ? "Connecting to the radio…"
+    : !s.engine ? "The sound engine does not answer. Trying again."
+    : s.listening && s.link === "lost" ? "This device lost the sound. Trying again."
     : paused ? "Paused for everyone."
+    : !station ? (planOn ? "The week plan is on and has nothing for this moment." : music ? "Nothing plays. Choose a station on the dial." : "Nothing plays. No station is chosen.")
     : signal === "connecting" ? "Tuning in…"
     : signal === "lost" ? "No signal. Trying again every few seconds."
-    : !station ? (scheduleOn ? "The week plan is on and has nothing for this moment." : "No station chosen.")
     : null;
 
-  const silent = power && scheduleOn && !station && !paused && talk === "idle";
+  const silent = mayPlan && planOn && !station && !paused && talk === "idle";
 
   return (
     <section className="tuner" aria-label="Tuner" data-power={power} data-talk={talk}>
@@ -111,7 +117,7 @@ export function Tuner({ onStations }: { onStations: () => void }) {
         <canvas ref={canvas} aria-hidden />
         <div className="readout" aria-live="polite">
           <h1 key={talk === "idle" ? (station?.id ?? "none") : "onair"}>
-            {talk === "recording" ? "You're on" : talk === "sending" ? "Attention please" : (station?.name ?? (power ? "Silence" : "BingBong"))}
+            {talk === "recording" ? "You're on" : talk === "sending" ? "Attention please" : (station?.name ?? (s.online ? "Silence" : "BingBong"))}
           </h1>
           <p>
             {status ?? ""}
@@ -120,11 +126,11 @@ export function Tuner({ onStations }: { onStations: () => void }) {
             {inPlan && plan.next && talk === "idle" && (
               <span>
                 {" "}
-                {plan.nextName} {plan.next.day === plan.day ? "" : `${DAYS[plan.next.day]} `}at {hhmm(plan.next.start)}.
+                Next: {plan.nextName}, {plan.next.day === plan.day ? "" : `${DAYS[plan.next.day]} `}at {hhmm(plan.next.start)}.
               </span>
             )}
             {silent && (
-              <button className="link" onClick={() => engine.setScheduleOn(false)}>
+              <button className="link" onClick={() => engine.setPlanOn(false)}>
                 Switch the plan off
               </button>
             )}
@@ -141,8 +147,8 @@ export function Tuner({ onStations }: { onStations: () => void }) {
           className="dial"
           onPointerDown={(e) => {
             if (e.pointerType === "touch" || e.button) return;
-            // With the plan on the needle is locked: a click only explains why.
-            if (scheduleOn) return void engine.tune("");
+            // A locked needle: a click only explains why.
+            if (planOn || !music) return void engine.tune("");
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current = at(e);
           }}
@@ -166,9 +172,11 @@ export function Tuner({ onStations }: { onStations: () => void }) {
         </div>
         <div className="needle" ref={needle} aria-hidden />
       </div>
-      <button className="link stations-link" onClick={onStations}>
-        Edit stations
-      </button>
+      {mayPlan && (
+        <button className="link stations-link" onClick={onStations}>
+          Edit stations
+        </button>
+      )}
     </section>
   );
 }

@@ -54,7 +54,7 @@ public sealed class Ring
     public void Clear() => Volatile.Write(ref _read, Volatile.Read(ref _written));
 }
 
-/// <summary>Linear gain ramp of 30 ms, so a change never clicks.</summary>
+/// <summary>Linear gain ramp, 30 ms unless asked otherwise, so a change never clicks.</summary>
 public struct Ramp(float value)
 {
     private float _target = value;
@@ -62,12 +62,19 @@ public struct Ramp(float value)
     private int _left;
     public float Value { get; private set; } = value;
 
-    public void To(float target)
+    public void To(float target, int samples = Audio.RampSamples)
     {
         if (target == _target) return;
         _target = target;
-        _left = Audio.RampSamples;
+        _left = samples;
         _step = (target - Value) / _left;
+    }
+
+    /// <summary>Jumps, for when there is nothing left to hear.</summary>
+    public void Cut()
+    {
+        Value = _target = 0;
+        _left = 0;
     }
 
     public void Apply(Span<float> frame)
@@ -80,6 +87,87 @@ public struct Ramp(float value)
             frame[i + 1] *= Value;
         }
     }
+}
+
+/// <summary>Ten peaking filters in series, the usual RBJ form. Gains move to a new setting in 30 ms, sample by sample.</summary>
+public sealed class Equaliser
+{
+    public const int Bands = 10;
+    public const float Max = 12;
+    private static readonly double[] Hz = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    private const double Q = 1.41;
+    private readonly Band[] _bands = new Band[Bands];
+
+    private struct Band
+    {
+        public double Cos, Alpha, B0, B1, B2, A1, A2, L1, L2, R1, R2;
+        public float Gain, Target, Step;
+        public int Left;
+
+        public void Tune()
+        {
+            var a = Math.Pow(10, Gain / 40);
+            var a0 = 1 + Alpha / a;
+            B0 = (1 + Alpha * a) / a0;
+            B2 = (1 - Alpha * a) / a0;
+            A1 = B1 = -2 * Cos / a0;
+            A2 = (1 - Alpha / a) / a0;
+        }
+    }
+
+    public Equaliser()
+    {
+        for (var i = 0; i < Bands; i++)
+        {
+            var w = 2 * Math.PI * Hz[i] / Audio.Rate;
+            _bands[i].Cos = Math.Cos(w);
+            _bands[i].Alpha = Math.Sin(w) / (2 * Q);
+            _bands[i].Tune();
+        }
+    }
+
+    public void Process(Span<float> frame, float[] gains)
+    {
+        for (var i = 0; i < Bands; i++)
+        {
+            ref var b = ref _bands[i];
+            if (gains[i] != b.Target)
+            {
+                b.Target = gains[i];
+                b.Left = Audio.RampSamples;
+                b.Step = (b.Target - b.Gain) / Audio.RampSamples;
+            }
+            var at = 0;
+            for (; b.Left > 0 && at < frame.Length; at += Audio.Channels)
+            {
+                b.Gain = --b.Left == 0 ? b.Target : b.Gain + b.Step;
+                b.Tune();
+                Run(ref b, frame.Slice(at, Audio.Channels));
+            }
+            Run(ref b, frame[at..]);
+        }
+    }
+
+    private static void Run(ref Band b, Span<float> s)
+    {
+        double l1 = b.L1, l2 = b.L2, r1 = b.R1, r2 = b.R2;
+        for (var i = 0; i < s.Length; i += 2)
+        {
+            double x = s[i], y = b.B0 * x + l1;
+            l1 = b.B1 * x - b.A1 * y + l2;
+            l2 = b.B2 * x - b.A2 * y;
+            s[i] = (float)y;
+            x = s[i + 1];
+            y = b.B0 * x + r1;
+            r1 = b.B1 * x - b.A1 * y + r2;
+            r2 = b.B2 * x - b.A2 * y;
+            s[i + 1] = (float)y;
+        }
+        (b.L1, b.L2, b.R1, b.R2) = (Settle(l1), Settle(l2), Settle(r1), Settle(r2));
+    }
+
+    // Values near zero are very slow to calculate with, and NaN would never leave the filter.
+    private static double Settle(double v) => Math.Abs(v) > 1e-18 && double.IsFinite(v) ? v : 0;
 }
 
 /// <summary>

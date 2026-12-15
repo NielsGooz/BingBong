@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { BANDS, EQ_MAX, eqResponse, Needle, PRESETS } from "@/lib/dsp";
-import { engine, useEngine } from "@/lib/engine";
+import { engine, useEngine, useMay } from "@/lib/engine";
 import { bandLevel, live, onFrame } from "@/lib/live";
 
 // A VU scale is linear in voltage: 0 VU sits at 71% of full travel, +3 VU at 100%.
@@ -148,13 +148,14 @@ function Scope({ gains }: { gains: number[] }) {
 export function Equaliser() {
   const eq = useEngine((s) => s.eq);
   const own = useEngine((s) => s.presets);
+  const may = useMay("sound");
   const [name, setName] = useState("");
   const same = (g: number[]) => g.every((v, i) => v === eq[i]);
   const known = [...PRESETS, ...own].some((p) => same(p.gains));
   return (
     <div className="eq">
       <Scope gains={eq} />
-      <div className="faders">
+      <fieldset className="faders" disabled={!may}>
         {BANDS.map((f, i) => (
           <label key={f} className="fader">
             <output data-flat={eq[i] === 0}>{eq[i] > 0 ? `+${eq[i]}` : eq[i]}</output>
@@ -172,8 +173,8 @@ export function Equaliser() {
             <span>{label(f)}</span>
           </label>
         ))}
-      </div>
-      <div className="keys" role="group" aria-label="Sound presets">
+      </fieldset>
+      <fieldset className="keys" disabled={!may} aria-label="Sound presets">
         {PRESETS.map((p) => (
           <button key={p.name} className="key" aria-pressed={same(p.gains)} onClick={() => engine.setEq(p.gains)}>
             {p.name}
@@ -189,7 +190,7 @@ export function Equaliser() {
             </button>
           </span>
         ))}
-        {!known && (
+        {may && !known && (
           <form
             className="save"
             onSubmit={(e) => {
@@ -205,7 +206,7 @@ export function Equaliser() {
             </button>
           </form>
         )}
-      </div>
+      </fieldset>
     </div>
   );
 }

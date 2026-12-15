@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { engine, useEngine, type Talk as TalkState } from "@/lib/engine";
+import { engine, useEngine, useMay, type Talk as TalkState } from "@/lib/engine";
+import { intercom } from "@/lib/intercom";
 import { live, onFrame } from "@/lib/live";
 
 const TALK: Record<TalkState, [string, string]> = {
-  idle: ["Hold to talk", "or hold the spacebar"],
+  idle: ["Hold to talk", "preview, only you hear it"],
   asking: ["Allow the mic", "your browser is asking"],
   recording: ["Speak now", "let go to send"],
   sending: ["Busy", "message is playing"],
@@ -24,11 +25,11 @@ export function Talk() {
     const down = (e: KeyboardEvent) => {
       if (!own(e)) return;
       e.preventDefault();
-      if (!e.repeat) void engine.press();
+      if (!e.repeat) void intercom.press();
     };
-    const up = (e: KeyboardEvent) => e.code === "Space" && engine.release();
+    const up = (e: KeyboardEvent) => e.code === "Space" && intercom.release();
     // Losing focus while holding must never leave the channel open.
-    const drop = () => engine.release();
+    const drop = () => intercom.release();
     addEventListener("keydown", down);
     addEventListener("keyup", up);
     addEventListener("blur", drop);
@@ -54,10 +55,10 @@ export function Talk() {
           if (e.button) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           navigator.vibrate?.(12);
-          void engine.press();
+          void intercom.press();
         }}
-        onPointerUp={engine.release}
-        onPointerCancel={engine.release}
+        onPointerUp={intercom.release}
+        onPointerCancel={intercom.release}
         onContextMenu={(e) => e.preventDefault()}
       >
         <span className="dome" aria-hidden />
@@ -80,8 +81,9 @@ export function Talk() {
 
 export function Volume() {
   const volume = useEngine((s) => s.volume);
+  const may = useMay("music");
   const from = useRef<{ y: number; x: number; v: number } | null>(null);
-  const put = (v: number) => engine.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
+  const put = (v: number) => may && engine.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
   return (
     <div className="volume">
       <div
@@ -89,6 +91,7 @@ export function Volume() {
         role="slider"
         tabIndex={0}
         aria-label="Volume"
+        aria-disabled={!may}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(volume * 100)}
@@ -144,6 +147,9 @@ export function Announce() {
   const rough = (shittiness / 100) ** 1.5;
   return (
     <div className="announce">
+      <p>
+        <b>Preview.</b> Only this device plays announcements for now.
+      </p>
       <svg width="0" height="0" aria-hidden className="absolute">
         <filter id="rough" x="-5%" y="-30%" width="110%" height="160%">
           <feTurbulence type="fractalNoise" baseFrequency={`${(0.015 + rough * 0.03).toFixed(3)} ${(0.12 + rough * 0.5).toFixed(3)}`} numOctaves="2" seed={shittiness} />
@@ -153,14 +159,14 @@ export function Announce() {
       <div className="shit">
         <label htmlFor="shittiness">Shittiness</label>
         <output>{shittiness}</output>
-        <input id="shittiness" type="range" min={0} max={100} value={shittiness} aria-valuetext={`${shittiness}, ${place[1]}`} onChange={(e) => engine.setShittiness(e.currentTarget.valueAsNumber)} />
+        <input id="shittiness" type="range" min={0} max={100} value={shittiness} aria-valuetext={`${shittiness}, ${place[1]}`} onChange={(e) => intercom.setShittiness(e.currentTarget.valueAsNumber)} />
         <strong style={{ filter: shittiness ? "url(#rough)" : undefined }}>{place[1]}</strong>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          engine.announce(text.trim(), lang);
+          intercom.announce(text.trim(), lang);
           setText("");
         }}
       >
@@ -198,7 +204,7 @@ export function Announce() {
       </form>
       <div className="quick" role="group" aria-label="Quick phrases">
         {QUICK.map((q) => (
-          <button key={q.en} onClick={() => engine.announce(q[lang], lang)}>
+          <button key={q.en} onClick={() => intercom.announce(q[lang], lang)}>
             {q[lang]}
           </button>
         ))}
@@ -208,7 +214,7 @@ export function Announce() {
           {queue.map((q) => (
             <li key={q.id}>
               <span>{q.text}</span>
-              <button aria-label={`Remove: ${q.text}`} onClick={() => engine.unqueue(q.id)}>
+              <button aria-label={`Remove: ${q.text}`} onClick={() => intercom.unqueue(q.id)}>
                 ×
               </button>
             </li>

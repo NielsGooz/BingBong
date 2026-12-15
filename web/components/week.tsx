@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type P
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { engine, useEngine } from "@/lib/engine";
+import { engine, useEngine, useMay } from "@/lib/engine";
 import { amsterdam, clash, copyDay, DAY_END, DAYS, hhmm, parseTime, STEP, type Slot } from "@/lib/schedule";
 
 type Edit = { slot: Slot; isNew: boolean };
@@ -12,7 +12,8 @@ const snap = (m: number) => Math.round(m / STEP) * STEP;
 const limit = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export function Week() {
-  const { slots, stations, scheduleOn } = useEngine((s) => s);
+  const { slots, stations, planOn } = useEngine((s) => s);
+  const may = useMay("plan");
   const grid = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -47,7 +48,7 @@ export function Week() {
     };
   };
   const down = (e: PointerEvent) => {
-    if (e.pointerType === "touch" || e.button || !stations.length) return;
+    if (!may || e.pointerType === "touch" || e.button || !stations.length) return;
     const p = spot(e);
     const el = e.target as HTMLElement;
     const hit = slots.find((s) => s.id === el.closest<HTMLElement>("[data-slot-id]")?.dataset.slotId);
@@ -95,17 +96,21 @@ export function Week() {
   };
 
   return (
-    <section className="week" aria-labelledby="week-title" data-on={scheduleOn}>
+    <section className="week" aria-labelledby="week-title" data-on={planOn} data-may={may}>
       <header>
         <h2 id="week-title">Week plan</h2>
         <label className="toggle">
-          <Switch checked={scheduleOn} onCheckedChange={engine.setScheduleOn} aria-label="Follow the week plan" />
-          {scheduleOn ? "On" : "Off"}
+          <Switch checked={planOn} disabled={!may} onCheckedChange={(on) => engine.setPlanOn(on)} aria-label="Follow the week plan" />
+          {planOn ? "On" : "Off"}
         </label>
-        <p>Drag to add. Click a block to change it.</p>
-        <button className="key" disabled={!stations.length} onClick={() => setEdit({ slot: firstFree(), isNew: true })}>
-          Add block
-        </button>
+        {may && (
+          <>
+            <p>Drag to add. Click a block to change it.</p>
+            <button className="key" disabled={!stations.length} onClick={() => setEdit({ slot: firstFree(), isNew: true })}>
+              Add block
+            </button>
+          </>
+        )}
       </header>
       <div className="week-scroll" ref={scroller}>
         <div className="week-inner">
@@ -116,7 +121,7 @@ export function Week() {
           </div>
           <div className="day-names">
             {DAYS.map((d, i) => (
-              <button key={d} data-today={now?.day === i} onClick={() => setCopy(i)} aria-label={`Copy ${d} to other days`} title={`Copy ${d} to other days`}>
+              <button key={d} disabled={!may} data-today={now?.day === i} onClick={() => setCopy(i)} aria-label={`Copy ${d} to other days`} title={`Copy ${d} to other days`}>
                 {d.slice(0, 3)}
               </button>
             ))}
@@ -132,11 +137,11 @@ export function Week() {
                   data-slot-id={s.id}
                   data-dragging={dragging}
                   data-bad={dragging && !!clash(slots, s)}
-                  data-live={scheduleOn && !!now && now.day === s.day && s.start <= now.minute && now.minute < s.end}
+                  data-live={planOn && !!now && now.day === s.day && s.start <= now.minute && now.minute < s.end}
                   title={`${st?.name}, ${hhmm(s.start)} to ${hhmm(s.end)}`}
                   aria-label={`${DAYS[s.day]} ${hhmm(s.start)} to ${hhmm(s.end)}, ${st?.name}`}
                   style={{ "--c": st?.color, "--d": s.day, "--s": s.start / DAY_END, "--w": (s.end - s.start) / DAY_END } as CSSProperties}
-                  onClick={(e) => (e.detail === 0 || matchMedia("(pointer: coarse)").matches) && setEdit({ slot: s, isNew: false })}
+                  onClick={(e) => may && (e.detail === 0 || matchMedia("(pointer: coarse)").matches) && setEdit({ slot: s, isNew: false })}
                 >
                   <i data-edge="start" />
                   <b>{st?.name}</b>

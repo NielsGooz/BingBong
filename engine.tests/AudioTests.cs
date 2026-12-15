@@ -10,6 +10,21 @@ public class AudioTests
         return s;
     }
 
+    private static readonly float[] Flat = new float[Equaliser.Bands];
+    private static Mixer Playing(Ring ring, bool live, int prebuffer, bool paused = false)
+    {
+        var mixer = new Mixer { Mix = new(paused, 1, Flat) };
+        mixer.Play(new Deck(ring, live, prebuffer));
+        return mixer;
+    }
+
+    private static double Rms(ReadOnlySpan<float> s)
+    {
+        double sum = 0;
+        foreach (var v in s) sum += v * v;
+        return Math.Sqrt(sum / s.Length);
+    }
+
     private static float[] Render(Mixer mixer, int frames)
     {
         var all = new float[Audio.Frame * frames];
@@ -104,17 +119,17 @@ public class AudioTests
     {
         var ring = new Ring(Audio.Frame * 64);
         ring.Write(Sine(200, 0.8f, 60));
-        var mixer = new Mixer(ring, live: false, Audio.Frame);
+        var mixer = Playing(ring, live: false, Audio.Frame);
         var playing = Render(mixer, 10);
         var natural = Step(playing);
-        mixer.Paused = true;
+        mixer.Mix = new(true, 1, Flat);
         var fading = Render(mixer, 4);
         Assert.True(Step(fading) <= natural * 1.1f, $"click: {Step(fading)} against {natural}");
         Assert.Equal(0, Render(mixer, 5).Max(Math.Abs));
         var left = ring.Count;
         Render(mixer, 10);
         Assert.Equal(left, ring.Count);
-        mixer.Paused = false;
+        mixer.Mix = new(false, 1, Flat);
         Assert.True(Step(Render(mixer, 4)) <= natural * 1.1f);
         Assert.Equal(0.8f, Render(mixer, 3).Max(Math.Abs), 2);
     }
@@ -124,7 +139,7 @@ public class AudioTests
     {
         var ring = new Ring(Audio.Frame * 64);
         ring.Write(Sine(200, 0.8f, 60));
-        var mixer = new Mixer(ring, live: true, Audio.Frame) { Paused = true };
+        var mixer = Playing(ring, live: true, Audio.Frame, paused: true);
         Assert.Equal(0, Render(mixer, 20).Max(Math.Abs));
         Assert.Equal(Audio.Frame * 40, ring.Count);
     }
@@ -134,12 +149,14 @@ public class AudioTests
     {
         var ring = new Ring(Audio.Frame * 64);
         ring.Write(Sine(200, 0.8f, 10));
-        var mixer = new Mixer(ring, live: true, Audio.Frame * 5);
+        var mixer = new Mixer { Mix = new(false, 1, Flat) };
+        var deck = new Deck(ring, true, Audio.Frame * 5);
+        mixer.Play(deck);
         var all = Render(mixer, 20);
         Assert.Equal(0.8f, all.AsSpan(Audio.Frame * 4, Audio.Frame * 3).ToArray().Max(Math.Abs), 2);
         Assert.True(Step(all) < 0.04f, $"click: {Step(all)}");
         Assert.Equal(0, all.AsSpan(Audio.Frame * 12).ToArray().Max(Math.Abs));
-        Assert.Equal(1, mixer.Underruns);
+        Assert.Equal(1, deck.Underruns);
         ring.Write(Sine(200, 0.8f, 4));
         Assert.Equal(0, Render(mixer, 2).Max(Math.Abs));
         ring.Write(Sine(200, 0.8f, 10));
@@ -152,10 +169,16 @@ public class AudioTests
         var input = new Ring(Audio.Frame * 512);
         input.Write(Sine(440, 0.5f, 500));
         var output = new Ring(Audio.Frame * 512);
-        var loop = new AudioLoop(new Mixer(input, live: false, Audio.Frame), output);
+        var mixer = Playing(input, live: false, Audio.Frame);
+        var loop = new AudioLoop(mixer, output);
         var clock = Stopwatch.StartNew();
         await loop.StartAsync(default);
-        await Task.Delay(4000);
+        // Keep every control moving, because a change must not allocate either.
+        for (var i = 0; i < 80; i++)
+        {
+            mixer.Mix = new(i % 20 == 0, i / 80f, [.. Flat.Select((_, b) => (float)((i + b) % 12))]);
+            await Task.Delay(50);
+        }
         var expected = clock.Elapsed.TotalSeconds * Audio.FramesPerSecond;
         Assert.InRange(loop.Frames, expected - 3, expected + 3);
         Assert.True(loop.Alive);
@@ -163,5 +186,122 @@ public class AudioTests
         Assert.Equal(0, loop.Allocated);
         Assert.Equal(0, loop.Skipped);
         Assert.Equal(loop.Frames * Audio.Frame, output.Count);
+    }
+
+    [Theory]
+    [InlineData(0, 31)]
+    [InlineData(3, 250)]
+    [InlineData(5, 1000)]
+    [InlineData(9, 16000)]
+    public void Equaliser_lifts_its_own_band_and_leaves_the_rest(int band, double hz)
+    {
+        double Change(double at, float gain)
+        {
+            var s = Sine(at, 0.1f, 60);
+            var gains = new float[Equaliser.Bands];
+            gains[band] = gain;
+            var eq = new Equaliser();
+            for (var i = 0; i < s.Length; i += Audio.Frame) eq.Process(s.AsSpan(i, Audio.Frame), gains);
+            var from = Audio.Frame * 10;
+            return 20 * Math.Log10(Rms(s.AsSpan(from)) / Rms(Sine(at, 0.1f, 60).AsSpan(from)));
+        }
+        Assert.Equal(12, Change(hz, 12), 0.15);
+        Assert.Equal(-12, Change(hz, -12), 0.15);
+        Assert.Equal(0, Change(hz, 0), 0.001);
+        Assert.InRange(Change(hz > 500 ? hz / 16 : hz * 16, 12), -0.2, 0.2);
+    }
+
+    [Fact]
+    public void Moving_every_fader_does_not_click()
+    {
+        var ring = new Ring(Audio.Frame * 128);
+        ring.Write(Sine(100, 0.1f, 100));
+        var mixer = Playing(ring, live: true, Audio.Frame);
+        Render(mixer, 10);
+        mixer.Mix = new(false, 1, [.. Flat.Select(_ => 12f)]);
+        var change = Render(mixer, 4);
+        var after = Render(mixer, 20);
+        // A click is a step larger than the loud sound itself makes.
+        Assert.True(Step(change) <= Step(after) * 1.1f, $"click: {Step(change)} against {Step(after)}");
+        Assert.True(after.Max(Math.Abs) <= Limiter.Ceiling + 1e-4f);
+    }
+
+    [Fact]
+    public void Volume_works_without_a_click_and_zero_is_silent()
+    {
+        var ring = new Ring(Audio.Frame * 64);
+        ring.Write(Sine(200, 0.5f, 60));
+        var mixer = Playing(ring, live: true, Audio.Frame);
+        var natural = Step(Render(mixer, 10));
+        mixer.Mix = new(false, 0.5f, Flat);
+        Assert.True(Step(Render(mixer, 3)) <= natural * 1.1f);
+        Assert.Equal(0.125f, Render(mixer, 3).Max(Math.Abs), 2);
+        mixer.Mix = new(false, 0, Flat);
+        Render(mixer, 3);
+        Assert.Equal(0, Render(mixer, 3).Max(Math.Abs));
+        Assert.True(mixer.Levels.Peak > 0.4f, "the meters show the sound before the volume knob");
+    }
+
+    [Fact]
+    public void Changing_station_keeps_the_old_one_until_the_new_one_has_sound()
+    {
+        Ring old = new(Audio.Frame * 512), fresh = new(Audio.Frame * 512);
+        old.Write(Sine(200, 0.4f, 400));
+        var mixer = new Mixer { Mix = new(false, 1, Flat) };
+        Deck first = new(old, true, Audio.Frame), second = new(fresh, true, Audio.Frame * 5);
+        mixer.Play(first);
+        var natural = Step(Render(mixer, 20));
+        mixer.Play(second);
+        Assert.Equal(0.4f, Render(mixer, 50).AsSpan(Audio.Frame * 40).ToArray().Max(Math.Abs), 2);
+        Assert.True(first.InUse);
+        fresh.Write(Sine(200, 0.4f, 200));
+        Assert.True(Step(Render(mixer, 20)) <= natural * 2.1f);
+        Assert.False(first.InUse);
+        Assert.Equal(0.4f, Render(mixer, 5).Max(Math.Abs), 2);
+    }
+
+    [Fact]
+    public void A_dead_station_does_not_keep_the_old_one_and_silence_is_at_once()
+    {
+        var old = new Ring(Audio.Frame * 512);
+        old.Write(Sine(200, 0.4f, 500));
+        var mixer = new Mixer { Mix = new(false, 1, Flat) };
+        Deck first = new(old, true, Audio.Frame), dead = new(new Ring(Audio.Frame * 8), true, Audio.Frame);
+        mixer.Play(first);
+        Render(mixer, 20);
+        mixer.Play(dead);
+        Render(mixer, 3 * Audio.FramesPerSecond + 20);
+        Assert.Equal(0, Render(mixer, 5).Max(Math.Abs));
+        Assert.False(first.InUse);
+
+        var again = new Deck(old, true, Audio.Frame);
+        mixer.Play(again);
+        Assert.True(Render(mixer, 10).Max(Math.Abs) > 0.3f);
+        Assert.False(dead.InUse);
+        mixer.Play(null);
+        Render(mixer, 15);
+        Assert.Equal(0, Render(mixer, 5).Max(Math.Abs));
+        Assert.False(again.InUse);
+    }
+
+    [Fact]
+    public void Nervous_tuning_never_leaks_a_deck_or_goes_silent_for_good()
+    {
+        var mixer = new Mixer { Mix = new(false, 1, Flat) };
+        var decks = new List<Deck>();
+        for (var i = 0; i < 40; i++)
+        {
+            var ring = new Ring(Audio.Frame * 128);
+            if (i % 3 != 0) ring.Write(Sine(200, 0.4f, 100));
+            decks.Add(new Deck(ring, true, Audio.Frame));
+            mixer.Play(decks[^1]);
+            Render(mixer, i % 4);
+        }
+        var last = new Ring(Audio.Frame * 256);
+        last.Write(Sine(200, 0.4f, 200));
+        mixer.Play(new Deck(last, true, Audio.Frame));
+        Render(mixer, 60);
+        Assert.Equal(0.4f, Render(mixer, 5).Max(Math.Abs), 2);
+        Assert.All(decks, d => Assert.False(d.InUse));
     }
 }

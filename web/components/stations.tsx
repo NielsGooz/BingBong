@@ -62,7 +62,7 @@ export function Stations({ close }: { close: () => void }) {
           </label>
           <label className="field">
             <span>Stream address</span>
-            <input required type="url" pattern="https://.+" title="Starts with https://" value={url} onChange={(e) => (setUrl(e.target.value), setTest(null))} placeholder="https://" />
+            <input required type="url" pattern="https?://.+" title="Starts with https:// or http://" value={url} onChange={(e) => (setUrl(e.target.value), setTest(null))} placeholder="https://" />
           </label>
           <p role="status">{test && RESULT[test]}</p>
           <footer>

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Proves that everything built so far works. Any failure ends with a non-zero exit code.
 # Needs: Docker, .NET 10 SDK, Node, pnpm, and Edge (or CHANNEL= with Playwright's Chromium).
-# The console tests play real Dutch stations, so they need internet.
 set -euo pipefail
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
@@ -13,6 +12,9 @@ step() { printf '\n== %s\n' "$*"; }
 step "Engine: sound tests"
 dotnet test engine.tests --nologo -v q
 
+step "API: accounts, permissions and week plan"
+dotnet test api.tests --nologo -v q
+
 step "Web: types, lint, logic tests"
 (cd web && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm lint && pnpm test)
 
@@ -20,10 +22,12 @@ step "Containers: build and start"
 free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
 [ "$free" -ge 10 ] || { echo "Only $free GB free on this disk. The images need about 10 GB."; exit 1; }
 trap 'code=$?; [ $code -eq 0 ] || dc logs --tail 40 || true; dc down -v --timeout 2 >/dev/null 2>&1 || true; exit $code' EXIT
+dc down -v --timeout 2 >/dev/null 2>&1 || true # An interrupted run leaves its accounts behind.
 dc build
 mkdir -p media/verify
 dc run --rm --no-deps -v "$(pwd -W 2>/dev/null || pwd)/media/verify:/out" --user root --entrypoint ffmpeg engine \
-  -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=60" -af "volume=10dB" -ac 2 /out/tone.wav
+  -hide_banner -loglevel error -y $(for hz in 440 880; do echo "-f lavfi -i sine=frequency=$hz:sample_rate=48000:duration=3600"; done) \
+  -map 0 -af volume=10dB -ac 2 -b:a 64k /out/440.mp3 -map 1 -af volume=10dB -ac 2 -b:a 64k /out/880.mp3
 dc up -d --wait
 
 step "Closed doors: nothing can publish, the engine is not exposed"
@@ -36,9 +40,10 @@ code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code http://localhost:18000/speaker.html)" = 302 ]
 [ "$(code -X POST http://localhost:18000/api/health)" = 302 ]
 [ "$(code -X POST http://localhost:18000/live/everywhere/whip)" = 302 ]
+[ "$(code -X POST http://localhost:18000/api/setup)" = 302 ]
 [ "$(code https://localhost:18443/api/health)" = 200 ]
 
-step "Browser: real stream, pause, restarts, console"
+step "Browser: first-time setup, console, permissions, real stream, restarts"
 (cd web && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
 
 step "Everything passed"

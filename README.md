@@ -7,28 +7,29 @@ Self-hosted radio for the whole company, with a week plan, a live equaliser and 
 The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, or hold the red button and make an announcement.
 
 > [!IMPORTANT]
-> BingBong is in early development. The shared server plays one station on every device. The console is still a preview in your own browser and does not control the server yet. See [Status](#status).
+> BingBong is in early development. Radio, week plan, equaliser and accounts are shared by everyone. The intercom and announcements are still a preview that only you hear. See [Status](#status).
 
 ## Features
 
-**In the console preview**
-
-- Real radio streams. Eight Dutch stations are included, and you can add your own.
+- Real radio streams, the same sound on every device. Eight Dutch stations are included, and you can add your own.
 - A strict week plan. Drag blocks to plan stations per day. An empty block is silence.
-- A 10-band equaliser with presets, over the live spectrum.
-- VU meters with real needle behaviour.
+- A 10-band equaliser with shared presets, volume and pause.
+- Accounts made in the app, with permissions per feature and an activity log. Listening needs no account.
+- VU meters with real needle behaviour, driven by the sound engine.
+- Works with mouse, touch and keyboard, on a desktop or a phone.
+
+**Preview, only you hear it**
+
 - Hold to talk, with a bing-bong chime and a full intercom effect.
 - A "Shittiness" slider, from office lobby (0) to train station in a storm (100).
-- Works with mouse, touch and keyboard, on a desktop or a phone.
+- Spoken announcements from typed text.
 
 **Planned**
 
-- Accounts made in the app, with permissions per feature and an activity log.
-- First-time setup that creates the admin account.
+- The intercom and announcements on the shared speaker.
 - Track title, station logo and album cover.
 - Sound effects and scheduled alarms, such as a break bell.
 - Your own music and playlists, for example for the company party.
-- Spoken announcements from typed text, in Dutch and English.
 - A status page that proves the sound really plays.
 
 [PLAN.md](PLAN.md) has the phases and the decisions behind them.
@@ -41,25 +42,11 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 
 | Part | State |
 |---|---|
-| Console | Works as a preview. Sound and settings stay in the browser that opened it. |
-| Audio engine | Works. Plays one source without gaps in tests of a few minutes. A 24-hour test is still to come. |
-| Server in Docker and speaker page | Works. A change in the engine is heard in the browser in about 0.2 s. |
-| Accounts and permissions | Planned. Do not expose the server to people you do not trust. |
-
-## Try the console
-
-You need [Node.js](https://nodejs.org) 24 and [pnpm](https://pnpm.io) 10.
-
-```sh
-git clone https://github.com/NielsGooz/BingBong.git
-cd BingBong
-pnpm --dir web install
-pnpm --dir web dev
-```
-
-Open http://localhost:3000 and press **Switch on**.
-
-The week plan is on at first, with an example plan for weekdays from 08:00 to 18:00. Outside those hours it is silent. Switch the plan off to choose a station yourself.
+| Radio, equaliser, volume, pause | Works for everyone at once. A change is heard in about 0.2 s. |
+| Week plan | Works. The server follows it, also when no console is open. |
+| Accounts, permissions, activity log | Works. The server checks every command. |
+| Intercom and announcements | Preview in your own browser. |
+| Long runs | Not proven yet. A 24-hour test is still to come. |
 
 ## Run the server
 
@@ -72,9 +59,10 @@ You need Docker with Compose and about 10 GB of free disk space. The server runs
    docker compose up -d --build
    ```
 
-3. Open `http://<address>/speaker` on the computer that has the speaker.
+3. Open `https://<address>` and make the admin account. Do this right away: until then, whoever opens the page first becomes the admin.
+4. Open `http://<address>/speaker` on the computer that has the speaker.
 
-In this phase the server plays one source, which you set with `SOURCE` in `.env`.
+A fresh install is silent. Choose a station, or fill the week plan and switch it on.
 
 ![The speaker page with live VU meters](docs/speaker.png)
 
@@ -86,22 +74,31 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
+**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, sound, week plan or users. Taking one away works at once.
+
+![The admin gives each person their own permissions](docs/users.png)
+
+**Backup.** Accounts, stations, week plan and log are in one Docker volume, `bingbong_api-data`. Stop the `api` service before you copy it.
+
 **Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. BingBong is made for a local network. Do not put it on the internet.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  source[Radio stream or file] --> engine[Engine, .NET]
+  source[Radio stream] --> engine[Engine, .NET]
   engine -- Opus over RTSP --> mediamtx[MediaMTX]
   mediamtx -- WebRTC --> browsers[Speaker page and listeners]
-  engine -- levels and state --> api[API, ASP.NET Core]
+  api[API, ASP.NET Core] -- what to play --> engine
+  engine -- levels and state --> api
   api -- SignalR --> browsers
+  browsers -- commands over HTTPS --> api
+  api --- db[(SQLite)]
 ```
 
 - The **engine** does all mixing and sound processing in frames of 20 ms. It keeps playing while the API restarts.
 - **MediaMTX** sends the sound to every browser with low delay.
-- The **API** passes the engine's state to the pages.
+- The **API** keeps accounts, stations and the week plan. It checks every command and tells the engine what to play.
 - **nginx** serves the Next.js console and handles HTTPS.
 
 ## Development
@@ -109,13 +106,14 @@ flowchart LR
 | Command | What it does |
 |---|---|
 | `dotnet test engine.tests` | Tests the sound processing |
-| `pnpm --dir web test` | Tests the week plan and equaliser logic |
-| `pnpm --dir web e2e` | Tests the console in a real browser |
-| `./verify.sh` | Runs everything, including the containers |
+| `dotnet test api.tests` | Tests accounts, permissions and the week plan |
+| `pnpm --dir web test` | Tests the week plan and equaliser logic of the console |
+| `pnpm --dir web dev` | Starts the console on http://localhost:3000, connected to the server on this computer |
+| `./verify.sh` | Runs everything, including the containers and the browser tests |
 
-The browser tests use Playwright. Set `CHANNEL=msedge` to use an installed Edge, or run `pnpm --dir web exec playwright install chromium` once. They play real stations, so they need internet.
+You need [Node.js](https://nodejs.org) 24 and [pnpm](https://pnpm.io) 10. Run `pnpm --dir web install` first. The browser tests use the installed Edge. For Playwright's own Chromium, run `pnpm --dir web exec playwright install chromium` once and start `CHANNEL= ./verify.sh`.
 
-The engine needs the [.NET 10 SDK](https://dotnet.microsoft.com/download). Read [CLAUDE.md](CLAUDE.md) for the rules of the audio thread before you change it.
+The engine and the API need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Read [CLAUDE.md](CLAUDE.md) for the rules of the audio thread before you change it.
 
 ## Music rights
 

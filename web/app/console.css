@@ -93,17 +93,22 @@ body {
   border-left: 1px solid oklch(1 0 0 / 0.16);
   font-weight: 560;
 }
-.preview {
-  margin-inline-start: auto;
-  color: var(--ink-2);
-}
-.pause {
+.pause, .who {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   height: 42px;
   border-radius: 8px;
-  svg { width: 17px; height: 17px; fill: currentColor; stroke-width: 0; }
+  svg { width: 17px; height: 17px; flex: none; }
+}
+.pause {
+  margin-inline-start: auto;
+  svg { fill: currentColor; stroke-width: 0; }
+}
+.who span {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .power {
   display: inline-flex;
@@ -119,17 +124,10 @@ body {
   transition: translate 0.2s var(--spring);
 
   &:active { translate: 0 1px; }
-  i {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: oklch(0.2 0.02 28);
-    box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.8);
-    transition: background 0.3s, box-shadow 0.3s;
-  }
-  &[aria-pressed="true"] i {
-    background: var(--lamp);
-    box-shadow: 0 0 10px var(--lamp), inset 0 0 2px oklch(1 0 0 / 0.8);
+  svg { width: 18px; height: 18px; flex: none; }
+  &[aria-pressed="true"] svg {
+    color: var(--lamp);
+    filter: drop-shadow(0 0 6px var(--lamp));
   }
 }
 .link {
@@ -310,6 +308,14 @@ body {
   color: var(--ink-2);
 }
 
+/* ------------------------------------------------------------------ not allowed */
+/* Controls you may not use stay readable: they still show the state of the radio. */
+.faders:disabled input, .knob[aria-disabled="true"] { cursor: not-allowed; }
+.faders:disabled input, .knob[aria-disabled="true"] .cap { opacity: 0.6; }
+.keys:disabled .key { opacity: 0.42; pointer-events: none; }
+.keys:disabled .key-x { display: none; }
+.week[data-may="false"] :is(.slots, .airtime, .airtime i) { cursor: default; }
+
 /* ------------------------------------------------------------------ meters and EQ */
 .levels {
   grid-area: levels;
@@ -475,7 +481,7 @@ body {
 @keyframes rise {
   from { opacity: 0; translate: 0 6px; }
 }
-:is(.save, .sheet, .announce) :is(input:not([type="range"]), textarea) {
+:is(.save, .sheet, .announce) :is(input:not([type="range"], [type="checkbox"]), textarea) {
   width: 100%;
   min-height: 36px;
   padding: 7px 11px;
@@ -631,6 +637,7 @@ body {
 .announce {
   display: grid;
   gap: 18px;
+  > p { font-size: 14px; color: var(--ink-2); b { color: var(--ink); } }
   form { display: grid; gap: 10px; }
   textarea { resize: none; field-sizing: content; min-height: 62px; max-height: 150px; }
 }
@@ -881,6 +888,47 @@ body {
   span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 13px; }
 }
 
+/* ------------------------------------------------------------------ accounts */
+.permissions {
+  display: grid;
+  gap: 10px;
+  label { display: grid; grid-template-columns: auto 92px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 14px; }
+  b { font-weight: 640; }
+  label > span:last-child { color: var(--ink-2); line-height: 1.35; }
+}
+.people {
+  border-block: 1px solid oklch(1 0 0 / 0.08);
+  details + details { border-top: 1px solid oklch(1 0 0 / 0.08); }
+  details[open] { padding-bottom: 16px; }
+  summary {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    min-height: 46px;
+    padding: 11px 2px;
+    cursor: pointer;
+    list-style: none;
+    &::-webkit-details-marker { display: none; }
+    &:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; border-radius: 6px; }
+    &::after { content: "+"; margin-left: auto; color: var(--ink-2); font-size: 18px; line-height: 1; }
+    b { font-size: 15.5px; font-weight: 640; }
+    span { color: var(--ink-2); font-size: 13.5px; }
+  }
+  details[open] > summary::after { content: "−"; }
+  details[data-blocked="true"] summary b { text-decoration: line-through; opacity: 0.7; }
+  details > footer { margin-top: 14px; }
+  .reset { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; margin-top: 16px; }
+}
+.activity {
+  max-height: 55vh;
+  overflow-y: auto;
+  font-size: 14.5px;
+  li { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; padding: 8px 0; }
+  li + li { border-top: 1px solid oklch(1 0 0 / 0.08); }
+  time { color: var(--ink-2); }
+  b { font-weight: 660; }
+}
+
 /* ------------------------------------------------------------------ narrow */
 .tabs { display: none; }
 
@@ -913,10 +961,10 @@ body {
   }
   .top { min-height: 58px; gap: 10px; }
   .zone { display: none; }
-  .preview { margin: 0; font-size: 12px; > span { display: none; } }
   .badge { font-size: 20px; }
-  .power { padding: 0 13px 0 11px; gap: 8px; }
-  .pause { position: relative; margin-left: auto; padding: 0 12px; span { position: absolute; inset: 0; opacity: 0; } }
+  .power { padding: 0 12px; gap: 8px; }
+  /* Icons only. The names stay for screen readers. */
+  .pause, .who { position: relative; padding: 0 12px; span { position: absolute; inset: 0; max-width: none; opacity: 0; } }
   .glass { height: 262px; }
   .readout {
     right: 18px;
@@ -991,7 +1039,8 @@ body {
         radial-gradient(70% 46% at 50% 0%, oklch(1 0 0 / 0.34), transparent 75%),
         linear-gradient(oklch(0.62 0.232 28), oklch(0.47 0.195 27));
     }
-    small { display: none; }
+    b { font-size: 22px; }
+    small { font-size: 12.5px; }
   }
   .notice { inset: auto 16px calc(100% - 6px); }
 }
@@ -1045,4 +1094,26 @@ body {
   align-content: center;
   justify-items: start;
   gap: clamp(14px, 2vw, 26px);
+}
+
+/* ------------------------------------------------------------------ first-time setup */
+.setup {
+  grid-template: "top top" auto "text form" 1fr / minmax(0, 1fr) minmax(0, 420px);
+  gap: 24px clamp(24px, 5vw, 90px);
+  header { grid-area: top; }
+  form {
+    align-self: center;
+    display: grid;
+    max-width: none !important;
+    gap: 16px;
+    border-radius: 14px;
+  }
+  form button { min-height: 46px; font-size: 16px; }
+}
+@media (width < 860px) {
+  .setup {
+    grid-template: auto auto 1fr / minmax(0, 1fr);
+    header { grid-area: auto; }
+    form { align-self: start; }
+  }
 }

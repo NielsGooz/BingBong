@@ -1,77 +1,216 @@
-using System.Net.ServerSentEvents;
-using System.Text.Json;
+using BingBong.Api;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders().AddJsonConsole();
 // Event streams never end by themselves, so a restart must not wait for them.
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
+
+var data = builder.Configuration["DATA"] ?? "/data";
+Directory.CreateDirectory(data);
+builder.Services.AddDbContextFactory<Db>(o => o.UseSqlite($"Data Source={Path.Combine(data, "bingbong.db")}"));
+// The keys that sign the session cookies. Without them on disk everyone is signed out at every restart.
+builder.Services.AddDataProtection().SetApplicationName("bingbong").PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(data, "keys")));
 builder.Services.AddSignalR();
-builder.Services.AddSingleton<Latest>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Radio>().AddSingleton<Accounts>().AddSingleton<ActivityLog>().AddSingleton<Latest>();
 builder.Services.AddHttpClient("engine", c =>
 {
     c.BaseAddress = new Uri(builder.Configuration["ENGINE"] ?? "http://engine:8080");
     c.Timeout = Timeout.InfiniteTimeSpan; // The event stream never ends.
 });
-builder.Services.AddHostedService<EngineRelay>();
+builder.Services.AddHostedService<EngineRelay>().AddHostedService<EngineOrders>().AddHostedService<Broadcast>();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+{
+    o.Cookie.Name = "__Host-bingbong";
+    o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    o.Cookie.SameSite = SameSiteMode.Strict;
+    o.ExpireTimeSpan = TimeSpan.FromDays(30);
+    // Every request looks the account up again, so a block or a lost permission counts at once.
+    o.Events.OnValidatePrincipal = async c =>
+    {
+        var user = int.TryParse(c.Principal?.FindFirst("id")?.Value, out var id)
+            ? c.HttpContext.RequestServices.GetRequiredService<Accounts>().Find(id, c.Principal!.FindFirst("stamp")?.Value ?? "")
+            : null;
+        c.HttpContext.Items["user"] = user;
+        if (user is not null) return;
+        c.RejectPrincipal();
+        await c.HttpContext.SignOutAsync();
+    };
+});
 
 var app = builder.Build();
-app.MapGet("/api/health", (Latest latest) => latest.Engine is { } e ? Results.Ok(e) : Results.Json(new { engine = "unreachable" }, statusCode: 503));
+using (var db = app.Services.GetRequiredService<IDbContextFactory<Db>>().CreateDbContext())
+{
+    db.Database.Migrate();
+    db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL");
+}
+app.Services.GetRequiredService<Radio>().Load();
+
+app.Use(async (http, next) =>
+{
+    // A second lock besides SameSite cookies: other websites cannot send commands.
+    if (!HttpMethods.IsGet(http.Request.Method) && http.Request.Path.StartsWithSegments("/api")
+        && http.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin"))
+    {
+        http.Response.StatusCode = 403;
+        return;
+    }
+    try
+    {
+        await next();
+    }
+    catch (Refused e)
+    {
+        http.Response.StatusCode = e.Status;
+        await http.Response.WriteAsJsonAsync(new { error = e.Message });
+    }
+});
+app.UseAuthentication();
+
+var api = app.MapGroup("/api");
+api.MapGet("/health", (Latest latest) => latest.Engine is { } e ? Results.Ok(e) : Results.Json(new { engine = "unreachable" }, statusCode: 503));
+
+// ---------------------------------------------------------------- session
+
+api.MapGet("/session", (HttpContext http, Accounts accounts) =>
+    new { setup = accounts.NeedsSetup, user = Me(http) is { } me ? UserView.Of(me) : null });
+api.MapPost("/setup", async (Credentials c, HttpContext http, Accounts accounts, ActivityLog log, IHubContext<RadioHub> hub) =>
+{
+    var user = accounts.Setup(c.Name, c.Password);
+    log.Write(user, "account", "set up BingBong");
+    await Accounts.Remember(http, user);
+    await hub.Clients.All.SendAsync("session");
+});
+api.MapPost("/login", (Credentials c, HttpContext http, Accounts accounts) => Accounts.Remember(http, accounts.SignIn(c.Name, c.Password)));
+api.MapPost("/logout", (HttpContext http) => http.SignOutAsync());
+api.MapPut("/password", (PasswordChange c, HttpContext http, Accounts accounts) =>
+    Accounts.Remember(http, accounts.ChangeOwnPassword(Me(http)!, c.Current, c.Next))).AddEndpointFilter(Needs(Permission.None));
+
+// ---------------------------------------------------------------- music and sound
+
+var music = api.MapGroup("/radio").AddEndpointFilter(Needs(Permission.Music)).AddEndpointFilter(AnswerWithView);
+music.MapPut("/paused", (PausedBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.Pause(b.Paused);
+    log.Write(Me(http)!, "pause", b.Paused ? "paused the music" : "resumed the music");
+});
+music.MapPut("/volume", (VolumeBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SetVolume(b.Volume);
+    log.Write(Me(http)!, "volume", $"set the volume to {Math.Round(b.Volume * 100)}");
+});
+music.MapPut("/station", (StationBody b, HttpContext http, Radio radio, ActivityLog log) =>
+    log.Write(Me(http)!, "station", $"chose {radio.Tune(b.Id).Name}"));
+
+var sound = api.MapGroup("/radio").AddEndpointFilter(Needs(Permission.Sound)).AddEndpointFilter(AnswerWithView);
+sound.MapPut("/eq", (EqBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SetEq(b.Gains);
+    log.Write(Me(http)!, "eq", "changed the equaliser");
+});
+sound.MapPut("/presets/{name}", (string name, EqBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SavePreset(name, b.Gains);
+    log.Write(Me(http)!, "preset", $"saved the preset {name}");
+});
+sound.MapDelete("/presets/{name}", (string name, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.DeletePreset(name);
+    log.Write(Me(http)!, "preset", $"deleted the preset {name}");
+});
+
+// ---------------------------------------------------------------- week plan and stations
+
+var plan = api.MapGroup("/radio").AddEndpointFilter(Needs(Permission.Plan)).AddEndpointFilter(AnswerWithView);
+plan.MapPut("/plan", (PlanBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SwitchPlan(b.On);
+    log.Write(Me(http)!, "plan", b.On ? "switched the week plan on" : "switched the week plan off");
+});
+plan.MapPut("/slots", (SlotsBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SetSlots(b.Slots, b.Version);
+    log.Write(Me(http)!, "plan", "changed the week plan");
+});
+plan.MapPut("/stations", (StationsBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    var before = radio.View.Radio.Stations;
+    radio.SetStations(b.Stations, b.Version);
+    var added = b.Stations.ExceptBy(before.Select(s => s.Id), s => s.Id).Select(s => $"added {s.Name}");
+    var removed = before.ExceptBy(b.Stations.Select(s => s.Id), s => s.Id).Select(s => $"removed {s.Name}");
+    log.Write(Me(http)!, "stations", string.Join(", ", added.Concat(removed)) is { Length: > 0 } text ? text : "changed the stations");
+});
+api.MapPost("/stations/test", async (TestBody b, IHttpClientFactory http, CancellationToken stop) =>
+{
+    using var answer = await http.CreateClient("engine").PostAsJsonAsync("/probe", new { url = b.Url }, stop);
+    return answer.IsSuccessStatusCode ? Results.Content(await answer.Content.ReadAsStringAsync(stop), "application/json") : Results.Ok(new { result = "failed" });
+}).AddEndpointFilter(Needs(Permission.Plan));
+
+// ---------------------------------------------------------------- users
+
+var users = api.MapGroup("/users").AddEndpointFilter(Needs(Permission.Users));
+users.MapGet("/", (Accounts accounts) => accounts.All());
+users.MapPost("/", (NewUser b, HttpContext http, Accounts accounts, ActivityLog log) =>
+{
+    var user = accounts.Create(b.Name, b.Password, UserView.Parse(b.Permissions));
+    log.Write(Me(http)!, "account", $"made an account for {user.Name}");
+    return UserView.Of(user);
+});
+users.MapPut("/{id:int}", async (int id, UserChange b, HttpContext http, Accounts accounts, ActivityLog log, IHubContext<RadioHub> hub) =>
+{
+    var user = accounts.Update(id, UserView.Parse(b.Permissions), b.Blocked);
+    var may = UserView.Names(user.Permissions);
+    log.Write(Me(http)!, "account", user.Blocked ? $"blocked {user.Name}" : $"set the permissions of {user.Name}: {(may.Length == 0 ? "none" : string.Join(", ", may))}");
+    await hub.Clients.All.SendAsync("session");
+    return UserView.Of(user);
+});
+users.MapPut("/{id:int}/password", async (int id, ResetBody b, HttpContext http, Accounts accounts, ActivityLog log, IHubContext<RadioHub> hub) =>
+{
+    var user = accounts.ResetPassword(id, b.Password);
+    log.Write(Me(http)!, "account", $"set a new password for {user.Name}");
+    if (user.Id == Me(http)!.Id) await Accounts.Remember(http, user);
+    await hub.Clients.All.SendAsync("session");
+});
+users.MapDelete("/{id:int}", async (int id, HttpContext http, Accounts accounts, ActivityLog log, IHubContext<RadioHub> hub) =>
+{
+    log.Write(Me(http)!, "account", $"deleted the account of {accounts.Delete(id).Name}");
+    await hub.Clients.All.SendAsync("session");
+});
+api.MapGet("/activity", (ActivityLog log) => log.Latest()).AddEndpointFilter(Needs(Permission.Users));
+
 app.MapHub<RadioHub>("/hub");
 app.Run();
 
-/// <summary>The last engine state, for pages that connect between two updates. Null while the engine is unreachable.</summary>
-public sealed class Latest
+static User? Me(HttpContext http) => http.Items["user"] as User;
+
+// The sender sees the result of a change at once, also when someone else changed something in the same moment.
+static async ValueTask<object?> AnswerWithView(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 {
-    private volatile object? _engine;
-    public JsonElement? Engine
-    {
-        get => (JsonElement?)_engine;
-        set => _engine = value;
-    }
+    await next(context);
+    return context.HttpContext.RequestServices.GetRequiredService<Radio>().View;
 }
 
-/// <summary>Listening only. Commands arrive in phase 2, together with users and permissions.</summary>
-public sealed class RadioHub(Latest latest) : Hub
-{
-    public override Task OnConnectedAsync() => Clients.Caller.SendAsync("state", latest.Engine);
-}
+static Func<EndpointFilterInvocationContext, EndpointFilterDelegate, ValueTask<object?>> Needs(Permission permission) => (context, next) =>
+    Me(context.HttpContext) is not { } me ? throw new Refused("Sign in to change this.", 401)
+    : !me.Permissions.HasFlag(permission) ? throw new Refused("Your account may not change this.", 403)
+    : next(context);
 
-/// <summary>Reads the engine's event stream and passes it on to every open page.</summary>
-public sealed class EngineRelay(IHttpClientFactory http, IHubContext<RadioHub> hub, Latest latest, ILogger<EngineRelay> log) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stop)
-    {
-        while (!stop.IsCancellationRequested)
-        {
-            try
-            {
-                await Relay(stop);
-            }
-            catch (Exception e) when (!stop.IsCancellationRequested)
-            {
-                log.LogWarning("Engine unreachable: {Message}", e.Message);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            latest.Engine = null;
-            await hub.Clients.All.SendAsync("state", null, stop);
-            await Task.Delay(1000, stop);
-        }
-    }
-
-    private async Task Relay(CancellationToken stop)
-    {
-        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        quiet.CancelAfter(5000); // A frozen engine keeps its connection open, so silence counts as lost.
-        await using var stream = await http.CreateClient("engine").GetStreamAsync("/events", quiet.Token);
-        await foreach (var item in SseParser.Create(stream, (_, data) => JsonSerializer.Deserialize<JsonElement>(data)).EnumerateAsync(quiet.Token))
-        {
-            quiet.CancelAfter(5000);
-            if (item.EventType == "state") latest.Engine = item.Data;
-            await hub.Clients.All.SendAsync(item.EventType, item.Data, stop);
-        }
-    }
-}
+public sealed record Credentials(string Name, string Password);
+public sealed record PasswordChange(string Current, string Next);
+public sealed record PausedBody(bool Paused);
+public sealed record VolumeBody(float Volume);
+public sealed record StationBody(string Id);
+public sealed record EqBody(float[] Gains);
+public sealed record PlanBody(bool On);
+public sealed record SlotsBody(Slot[] Slots, long Version);
+public sealed record StationsBody(Station[] Stations, long Version);
+public sealed record TestBody(string Url);
+public sealed record NewUser(string Name, string Password, string[]? Permissions);
+public sealed record UserChange(string[]? Permissions, bool Blocked);
+public sealed record ResetBody(string Password);
+public partial class Program;

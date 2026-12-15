@@ -89,14 +89,17 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
 }
 
 /// <summary>Decodes a file (in a loop) or a radio stream into the ring buffer.</summary>
-public sealed class Decoder(string source, Ring ring, ILogger<Decoder> log) : Ffmpeg("decoder", log)
+public sealed class Decoder(string id, string source, Ring ring, ILogger log) : Ffmpeg($"decoder {id}", log)
 {
     public static bool IsLive(string source) => source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The whitelist keeps a playlist from opening files on this machine.</summary>
+    public static readonly string[] NetworkOptions = ["-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000", "-analyzeduration", "1000000"];
 
     protected override IEnumerable<string> Arguments =>
     [
         "-nostdin",
-        .. IsLive(source) ? (string[])["-rw_timeout", "8000000"] : ["-stream_loop", "-1"],
+        .. IsLive(source) ? NetworkOptions : ["-stream_loop", "-1"],
         "-i", source, "-vn", "-f", "f32le", "-ar", $"{Audio.Rate}", "-ac", $"{Audio.Channels}", "pipe:1",
     ];
 
