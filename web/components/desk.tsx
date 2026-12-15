@@ -1,0 +1,220 @@
+"use client";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { engine, useEngine, type Talk as TalkState } from "@/lib/engine";
+import { live, onFrame } from "@/lib/live";
+
+const TALK: Record<TalkState, [string, string]> = {
+  idle: ["Hold to talk", "or hold the spacebar"],
+  asking: ["Allow the mic", "your browser is asking"],
+  recording: ["Speak now", "let go to send"],
+  sending: ["Busy", "message is playing"],
+};
+
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName) || !!t.closest("[role=dialog],[role=slider],[role=listbox]"));
+
+export function Talk() {
+  const talk = useEngine((s) => s.talk);
+  const notice = useEngine((s) => s.notice);
+  const ref = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const own = (e: KeyboardEvent) => e.code === "Space" && (e.target === ref.current || !typing(e.target));
+    const down = (e: KeyboardEvent) => {
+      if (!own(e)) return;
+      e.preventDefault();
+      if (!e.repeat) void engine.press();
+    };
+    const up = (e: KeyboardEvent) => e.code === "Space" && engine.release();
+    // Losing focus while holding must never leave the channel open.
+    const drop = () => engine.release();
+    addEventListener("keydown", down);
+    addEventListener("keyup", up);
+    addEventListener("blur", drop);
+    let level = 0;
+    const stop = onFrame((dt) => {
+      level += (live.mic - level) * Math.min(1, dt * (live.mic > level ? 40 : 7));
+      ref.current?.style.setProperty("--level", level.toFixed(3));
+    });
+    return () => {
+      removeEventListener("keydown", down);
+      removeEventListener("keyup", up);
+      removeEventListener("blur", drop);
+      stop();
+    };
+  }, []);
+
+  return (
+    <div className="talk" data-talk={talk}>
+      <button
+        ref={ref}
+        aria-disabled={talk === "sending"}
+        onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
+          if (e.button) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          navigator.vibrate?.(12);
+          void engine.press();
+        }}
+        onPointerUp={engine.release}
+        onPointerCancel={engine.release}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <span className="dome" aria-hidden />
+        <span className="talk-text">
+          <b>{TALK[talk][0]}</b>
+          <small>{TALK[talk][1]}</small>
+        </span>
+      </button>
+      {notice && (
+        <p role="status" className="notice">
+          {notice}{" "}
+          <button className="link" onClick={engine.dismiss}>
+            Close
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Volume() {
+  const volume = useEngine((s) => s.volume);
+  const from = useRef<{ y: number; x: number; v: number } | null>(null);
+  const put = (v: number) => engine.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
+  return (
+    <div className="volume">
+      <div
+        className="knob"
+        role="slider"
+        tabIndex={0}
+        aria-label="Volume"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(volume * 100)}
+        style={{ "--v": volume } as CSSProperties}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          from.current = { y: e.clientY, x: e.clientX, v: volume };
+        }}
+        onPointerMove={(e) => from.current && put(from.current.v + (from.current.y - e.clientY + e.clientX - from.current.x) / 220)}
+        onPointerUp={() => (from.current = null)}
+        onPointerCancel={() => (from.current = null)}
+        onKeyDown={(e) => {
+          const step = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02, PageUp: 0.1, PageDown: -0.1 }[e.key];
+          if (step) put(volume + step);
+          else if (e.key === "Home") put(0);
+          else if (e.key === "End") put(1);
+          else return;
+          e.preventDefault();
+        }}
+      >
+        <i className="ring" />
+        <i className="cap" />
+      </div>
+      <div>
+        <h2>Volume</h2>
+        <output>{Math.round(volume * 100)}</output>
+      </div>
+    </div>
+  );
+}
+
+const PLACES = [
+  [0, "Office lobby"],
+  [25, "Supermarket"],
+  [50, "School PA"],
+  [75, "Football ground"],
+  [100, "Train station in a storm"],
+] as const;
+
+const QUICK = [
+  { nl: "De lunch staat klaar.", en: "Lunch is ready." },
+  { nl: "De vergadering begint over vijf minuten.", en: "The meeting starts in five minutes." },
+  { nl: "Er staat een bezoeker bij de receptie.", en: "There is a visitor at reception." },
+];
+const VOICES = { nl: "Dutch voice", en: "English voice" };
+
+export function Announce() {
+  const shittiness = useEngine((s) => s.shittiness);
+  const queue = useEngine((s) => s.queue);
+  const [text, setText] = useState("");
+  const [lang, setLang] = useState<"nl" | "en">("nl");
+  const place = PLACES.reduce((a, b) => (Math.abs(b[0] - shittiness) < Math.abs(a[0] - shittiness) ? b : a));
+  const rough = (shittiness / 100) ** 1.5;
+  return (
+    <div className="announce">
+      <svg width="0" height="0" aria-hidden className="absolute">
+        <filter id="rough" x="-5%" y="-30%" width="110%" height="160%">
+          <feTurbulence type="fractalNoise" baseFrequency={`${(0.015 + rough * 0.03).toFixed(3)} ${(0.12 + rough * 0.5).toFixed(3)}`} numOctaves="2" seed={shittiness} />
+          <feDisplacementMap in="SourceGraphic" scale={(rough * 9).toFixed(2)} xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
+      <div className="shit">
+        <label htmlFor="shittiness">Shittiness</label>
+        <output>{shittiness}</output>
+        <input id="shittiness" type="range" min={0} max={100} value={shittiness} aria-valuetext={`${shittiness}, ${place[1]}`} onChange={(e) => engine.setShittiness(e.currentTarget.valueAsNumber)} />
+        <strong style={{ filter: shittiness ? "url(#rough)" : undefined }}>{place[1]}</strong>
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          engine.announce(text.trim(), lang);
+          setText("");
+        }}
+      >
+        <textarea
+          value={text}
+          maxLength={300}
+          rows={2}
+          aria-label="Announcement"
+          placeholder={lang === "nl" ? "Typ een omroepbericht" : "Type an announcement"}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form!.requestSubmit();
+            }
+          }}
+        />
+        <div className="send">
+          <Select items={VOICES} value={lang} onValueChange={(v) => v && setLang(v as "nl" | "en")}>
+            <SelectTrigger aria-label="Voice">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              {Object.entries(VOICES).map(([k, v]) => (
+                <SelectItem key={k} value={k}>
+                  {v}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <button className="key primary" disabled={!text.trim()}>
+            Announce
+          </button>
+        </div>
+      </form>
+      <div className="quick" role="group" aria-label="Quick phrases">
+        {QUICK.map((q) => (
+          <button key={q.en} onClick={() => engine.announce(q[lang], lang)}>
+            {q[lang]}
+          </button>
+        ))}
+      </div>
+      {queue.length > 0 && (
+        <ol className="queue" aria-label="Waiting">
+          {queue.map((q) => (
+            <li key={q.id}>
+              <span>{q.text}</span>
+              <button aria-label={`Remove: ${q.text}`} onClick={() => engine.unqueue(q.id)}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Proves that everything built so far works. Any failure ends with a non-zero exit code.
+# Needs: Docker, .NET 10 SDK, Node, pnpm, and Edge (or CHANNEL= with Playwright's Chromium).
+# The console tests play real Dutch stations, so they need internet.
+set -euo pipefail
+cd "$(dirname "$0")"
+export MSYS_NO_PATHCONV=1
+export LAN_IP=${VERIFY_IP:-127.0.0.1} HTTPS_PORT=18443 HTTP_PORT=18000 RTC_PORT=18189
+export CHANNEL=${CHANNEL-msedge}
+dc() { docker compose -f compose.yaml -f compose.verify.yaml "$@"; }
+step() { printf '\n== %s\n' "$*"; }
+
+step "Engine: sound tests"
+dotnet test engine.tests --nologo -v q
+
+step "Web: types, lint, logic tests"
+(cd web && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm lint && pnpm test)
+
+step "Containers: build and start"
+free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
+[ "$free" -ge 10 ] || { echo "Only $free GB free on this disk. The images need about 10 GB."; exit 1; }
+trap 'code=$?; [ $code -eq 0 ] || dc logs --tail 40 || true; dc down -v --timeout 2 >/dev/null 2>&1 || true; exit $code' EXIT
+dc build
+mkdir -p media/verify
+dc run --rm --no-deps -v "$(pwd -W 2>/dev/null || pwd)/media/verify:/out" --user root --entrypoint ffmpeg engine \
+  -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=60" -af "volume=10dB" -ac 2 /out/tone.wav
+dc up -d --wait
+
+step "Closed doors: nothing can publish, the engine is not exposed"
+code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(code -X POST https://localhost:18443/live/everywhere/whip)" = 405 ] || [ "$(code -X POST https://localhost:18443/live/everywhere/whip)" = 404 ]
+[ "$(code https://localhost:18443/healthz)" = 404 ]
+[ "$(code https://localhost:18443/api/health)" = 200 ]
+
+step "Browser: real stream, pause, restarts, console"
+(cd web && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
+
+step "Everything passed"

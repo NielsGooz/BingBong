@@ -1,0 +1,23 @@
+# Only RTSP in (engine) and WebRTC out (browsers). Everything else is off.
+logLevel: info
+rtsp: true
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+# The container has an address that browsers cannot reach. Compose passes the address of the PC instead.
+webrtcIPsFromInterfaces: false
+
+# Neither RTSP nor WHIP is reachable from outside: compose does not publish the ports and nginx only passes WHEP.
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: publish
+        path: live/everywhere
+      - action: read
+        path: live/everywhere
+
+paths:
+  live/everywhere:

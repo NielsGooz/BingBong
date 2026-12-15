@@ -1,0 +1,8 @@
+bin/
+obj/
+.env
+deploy/certs/*
+!deploy/certs/.gitkeep
+media/*
+!media/.gitkeep
+test-results/
