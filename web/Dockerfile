@@ -10,4 +10,5 @@ FROM nginx:1.30-alpine
 RUN apk add --no-cache openssl
 COPY --from=build /src/out /usr/share/nginx/html
 COPY --from=deploy default.conf /etc/nginx/conf.d/default.conf
+COPY --from=deploy listening.inc /etc/nginx/listening.inc
 COPY --from=deploy --chmod=755 20-certificate.sh /docker-entrypoint.d/20-certificate.sh

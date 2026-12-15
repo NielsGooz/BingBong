@@ -51,6 +51,8 @@ test("the week plan is strict: empty block is silent, stations are locked, a pla
   await expect(title).toHaveText("Silence");
   await page.waitForTimeout(2000);
   expect(await loudest(page, 400)).toBeLessThan(-46);
+  await page.getByRole("button", { name: "Switch the plan off" }).click();
+  await expect.poll(() => loudest(page, 500), { timeout: 15_000 }).toBeGreaterThan(-40);
 });
 
 test("pause silences the music and resume brings it back", async ({ page }) => {

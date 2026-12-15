@@ -72,7 +72,7 @@ You need Docker with Compose and about 10 GB of free disk space. The server runs
    docker compose up -d --build
    ```
 
-3. Open `https://<address>/speaker` on the computer that has the speaker.
+3. Open `http://<address>/speaker` on the computer that has the speaker.
 
 In this phase the server plays one source, which you set with `SOURCE` in `.env`.
 
@@ -81,10 +81,10 @@ In this phase the server plays one source, which you set with `SOURCE` in `.env`
 Browsers wait for a click before they play sound. To start the speaker by itself on Windows, use Edge with this command:
 
 ```powershell
-start msedge "--kiosk https://<address>/speaker --edge-kiosk-type=fullscreen --autoplay-policy=no-user-gesture-required"
+start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --autoplay-policy=no-user-gesture-required"
 ```
 
-**HTTPS.** Browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
+**HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
 **Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. BingBong is made for a local network. Do not put it on the internet.
 

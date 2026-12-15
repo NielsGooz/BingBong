@@ -30,6 +30,12 @@ step "Closed doors: nothing can publish, the engine is not exposed"
 code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code -X POST https://localhost:18443/live/everywhere/whip)" = 405 ] || [ "$(code -X POST https://localhost:18443/live/everywhere/whip)" = 404 ]
 [ "$(code https://localhost:18443/healthz)" = 404 ]
+# Over plain HTTP only listening works. The console and the API are sent to HTTPS.
+[ "$(code http://localhost:18000/speaker)" = 200 ]
+[ "$(code http://localhost:18000/)" = 302 ]
+[ "$(code http://localhost:18000/speaker.html)" = 302 ]
+[ "$(code -X POST http://localhost:18000/api/health)" = 302 ]
+[ "$(code -X POST http://localhost:18000/live/everywhere/whip)" = 302 ]
 [ "$(code https://localhost:18443/api/health)" = 200 ]
 
 step "Browser: real stream, pause, restarts, console"

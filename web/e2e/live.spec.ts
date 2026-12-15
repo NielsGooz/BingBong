@@ -76,6 +76,21 @@ test("the meters on the page move with the engine", async () => {
   expect(angle).toBeGreaterThan(-30);
 });
 
+test("a phone without the certificate can listen over plain HTTP", async ({ browser }) => {
+  // Browsers treat localhost as secure, so this uses a name they do not trust.
+  const phone = await (await browser.newContext()).newPage();
+  await phone.goto(`http://radio.test:${process.env.HTTP_PORT}/speaker`);
+  expect(await phone.evaluate(() => isSecureContext)).toBe(false);
+  const start = phone.getByRole("button", { name: "Start speaker" });
+  const title = phone.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText(/On air|Ready/, { timeout: 20_000 });
+  if (await start.isVisible()) await start.click();
+  await expect(title).toHaveText("On air");
+  await tap(phone);
+  await expect.poll(() => level(phone), { timeout: 10_000 }).toBeGreaterThan(0.1);
+  await phone.close();
+});
+
 test("pause is heard within 500 ms, and resume brings the sound back", async () => {
   const times: number[] = [];
   for (let i = 0; i < 5; i++) {

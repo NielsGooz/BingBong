@@ -14,7 +14,7 @@ export default defineConfig({
     channel: process.env.CHANNEL,
     viewport: { width: 1440, height: 1060 },
     permissions: ["microphone"],
-    launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"] },
+    launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio", "--host-resolver-rules=MAP radio.test 127.0.0.1"] },
   },
   webServer: live ? undefined : { command: "pnpm dev", url: "http://localhost:3000", reuseExistingServer: true },
 });

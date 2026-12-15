@@ -43,6 +43,7 @@ services:
       SITE_HOST: ${SITE_HOST:-}
     volumes:
       - ./deploy/certs:/certs:ro
+      - tls:/run/tls
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -50,3 +51,4 @@ services:
 
 volumes:
   engine-data:
+  tls:

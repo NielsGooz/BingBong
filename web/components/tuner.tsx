@@ -100,8 +100,10 @@ export function Tuner({ onStations }: { onStations: () => void }) {
     : paused ? "Paused for everyone."
     : signal === "connecting" ? "Tuning in…"
     : signal === "lost" ? "No signal. Trying again every few seconds."
-    : !station ? "Nothing planned now."
+    : !station ? (scheduleOn ? "The week plan is on and has nothing for this moment." : "No station chosen.")
     : null;
+
+  const silent = power && scheduleOn && !station && !paused && talk === "idle";
 
   return (
     <section className="tuner" aria-label="Tuner" data-power={power} data-talk={talk}>
@@ -120,6 +122,11 @@ export function Tuner({ onStations }: { onStations: () => void }) {
                 {" "}
                 {plan.nextName} {plan.next.day === plan.day ? "" : `${DAYS[plan.next.day]} `}at {hhmm(plan.next.start)}.
               </span>
+            )}
+            {silent && (
+              <button className="link" onClick={() => engine.setScheduleOn(false)}>
+                Switch the plan off
+              </button>
             )}
           </p>
         </div>
