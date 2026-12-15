@@ -1,11 +1,12 @@
 namespace BingBong.Engine;
 
-public sealed record Source(string Id, string Url);
+/// <summary>A station has a Url. A playlist has Items, and Turn goes up to skip a song.</summary>
+public sealed record Source(string Id, string? Url, Item[]? Items = null, bool Shuffle = false, int Turn = 0);
 
 /// <summary>Starts and stops the decoders, so the mixer only ever sees ready ring buffers.</summary>
-public sealed class Player(Mixer mixer, ILogger<Player> log) : BackgroundService
+public sealed class Player(Mixer mixer, Library library, ILogger<Player> log) : BackgroundService
 {
-    private sealed record Playing(Source Source, Deck Deck, Decoder Decoder)
+    private sealed record Playing(Source Source, Deck Deck, Decoder Decoder, Reel? Reel)
     {
         public long ReplacedAt { get; set; } = long.MaxValue;
         // The mixer looks for a new deck every 20 ms. One it has not picked up a second later, it never will.
@@ -19,6 +20,7 @@ public sealed class Player(Mixer mixer, ILogger<Player> log) : BackgroundService
     private long _underruns;
 
     public Source? Source => _now?.Source;
+    /// <summary>The text of the station, or the id of the song in a playlist.</summary>
     public string Title => _now?.Decoder.Title ?? "";
     public double InHand => _now?.Deck.InHand ?? 0;
     public double Speed => _now?.Deck.Speed ?? 1;
@@ -43,7 +45,14 @@ public sealed class Player(Mixer mixer, ILogger<Player> log) : BackgroundService
     {
         lock (_gate)
         {
-            if (source == _now?.Source) return;
+            var old = _now is { } n && source is not null && n.Source.Id == source.Id && n.Source.Url == source.Url ? n : null;
+            if (source is null && _now is null) return;
+            if (old is not null && old.Source.Turn == source!.Turn)
+            {
+                // A changed playlist plays on, and follows the new list from the next song.
+                old.Reel?.Set(source.Items!, source.Shuffle);
+                return;
+            }
             if (_now is not null)
             {
                 Volatile.Write(ref _underruns, _underruns + _now.Deck.Underruns);
@@ -57,11 +66,13 @@ public sealed class Player(Mixer mixer, ILogger<Player> log) : BackgroundService
                 log.LogInformation("Source: none");
                 return;
             }
-            var live = Decoder.IsLive(source.Url);
+            var live = source.Url is not null;
+            var reel = live ? null : old?.Reel is { } before ? new Reel(before, old.Decoder.Title) : new Reel(source.Items!, source.Shuffle);
+            reel?.Set(source.Items!, source.Shuffle);
             var ring = new Ring(Audio.Rate * Audio.Channels * 4);
             // A stream needs 1 s in hand against network hiccups. A file does not.
             var deck = new Deck(ring, live, live ? Audio.Rate * Audio.Channels : Audio.Frame * 4);
-            _now = new(source, deck, new Decoder(source.Id, source.Url, ring, log));
+            _now = new(source, deck, new Decoder(source, reel, library, ring, log), reel);
             _all.Add(_now);
             _ = _now.Decoder.StartAsync(default);
             mixer.Play(deck);

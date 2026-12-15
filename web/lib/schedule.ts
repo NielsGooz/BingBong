@@ -1,6 +1,9 @@
 /** Week plan. Day 0 is Monday. Times are minutes since local midnight, end is exclusive, 1440 is midnight. */
 export type Slot = { id: string; day: number; start: number; end: number; stationId: string };
 
+/** A sound at a fixed minute of the day. */
+export type Alarm = { id: string; days: number[]; minute: number; effectId: string; on: boolean };
+
 export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const STEP = 15;
 export const DAY_END = 1440;
@@ -45,6 +48,11 @@ export const copyDay = (slots: Slot[], from: number, to: number[]): Slot[] => [
     .filter((d) => d !== from)
     .flatMap((day) => slots.filter((s) => s.day === from).map((s) => ({ ...s, day, id: crypto.randomUUID() }))),
 ];
+
+export const daysText = (days: number[]) => {
+  const d = [...days].sort().join("");
+  return { "0123456": "Every day", "01234": "Weekdays", "56": "Weekends" }[d] ?? [...d].map((x) => DAYS[+x].slice(0, 3)).join(", ");
+};
 
 export const hhmm = (m: number) =>
   `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

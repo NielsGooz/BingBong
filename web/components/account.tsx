@@ -8,7 +8,9 @@ import { call, PERMISSIONS, readSession, useEngine, type Permission, type User }
 const EXPLAIN: Record<Permission, string> = {
   music: "Pause, volume, and the station while the week plan is off",
   sound: "Equaliser and presets",
-  plan: "Week plan and the list of stations",
+  plan: "Week plan, alarms and the list of stations",
+  library: "Upload and delete music and sounds, make playlists",
+  effects: "Play a sound effect that everyone hears",
   users: "Accounts, permissions and the activity log",
 };
 const ALL = Object.keys(PERMISSIONS) as Permission[];

@@ -54,8 +54,9 @@ Each phase ends with passing checks in `verify.sh` and a commit.
 4. **Sounds and own music.**
    - Sound effects: break bell, end of break, end of day, gong, alarm. Upload your own.
    - Alarms in the week plan, for example the break bell every workday at 10:00.
-   - Music library: upload or copy files, make playlists such as "Christmas party".
+   - Music library: upload files, make playlists such as "Christmas party".
    - A playlist works like a station: pick it by hand with the plan off, or put it in a plan block.
+   - Done on 2026-12-15.
 5. **Proof.** Status page, canary, test signal, kiosk view, OpenTelemetry.
 6. **Announcements and intercom sound.** Piper and the FX chain. **STOP: WAV files at 0, 50 and 100.**
 7. **Live push-to-talk.**
@@ -76,6 +77,18 @@ Measured on 2026-12-15 by reading the streams:
 - Streams carry no album cover. The API looks it up by artist and title in the iTunes Search API.
   That sends the track name to Apple, nothing else. Results are cached in memory. No match shows the station logo.
   Of 26 songs sent in 15 minutes by the eight stations, 25 were found. The lookup also shows which way around a station writes.
+
+## Sounds and own music: what was decided
+
+- A playlist is a station with the address `playlist:`, so the dial, the week plan and the logos need nothing special.
+- Every upload is opened by ffmpeg in the engine, with local files and sound formats only. What ffmpeg cannot play is refused.
+- Own music is brought to -12 LUFS, by 12 dB at most. Five Dutch stations measured between -9.9 and -13.7 LUFS on 2026-12-15.
+- Effects last 30 s at most and play one at a time. The music goes down 14 dB under them.
+- After an effect the same person waits for its length plus 10 s.
+- Alarms have their own switch. They ring with the plan off and during a pause, once per minute, and try for 2 minutes when another effect plays.
+- An alarm whose minute passed while the server was off is not made up for later.
+- "Next song" is allowed while the plan is on: the playlist stays what was planned.
+- Not made: changing the order of songs, changing a title, covers from inside the file, and reading a folder on the server.
 
 ## Clocks
 

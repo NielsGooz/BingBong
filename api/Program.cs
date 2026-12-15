@@ -2,6 +2,7 @@ using BingBong.Api;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +18,7 @@ builder.Services.AddDbContextFactory<Db>(o => o.UseSqlite($"Data Source={Path.Co
 builder.Services.AddDataProtection().SetApplicationName("bingbong").PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(data, "keys")));
 builder.Services.AddSignalR();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<Radio>().AddSingleton<Accounts>().AddSingleton<ActivityLog>().AddSingleton<Latest>();
+builder.Services.AddSingleton<Library>().AddSingleton<Radio>().AddSingleton<Accounts>().AddSingleton<ActivityLog>().AddSingleton<Latest>();
 builder.Services.AddHttpClient("engine", c =>
 {
     c.BaseAddress = new Uri(builder.Configuration["ENGINE"] ?? "http://engine:8080");
@@ -26,6 +27,7 @@ builder.Services.AddHttpClient("engine", c =>
 builder.Services.AddHttpClient("covers");
 builder.Services.AddSingleton<Covers>().AddSingleton<NowPlaying>().AddHostedService(s => s.GetRequiredService<NowPlaying>());
 builder.Services.AddHostedService<EngineRelay>().AddHostedService<EngineOrders>().AddHostedService<Broadcast>();
+builder.Services.AddSingleton<Ringer>().AddHostedService(s => s.GetRequiredService<Ringer>());
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.Cookie.Name = "__Host-bingbong";
@@ -51,6 +53,7 @@ using (var db = app.Services.GetRequiredService<IDbContextFactory<Db>>().CreateD
     db.Database.Migrate();
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL");
 }
+app.Services.GetRequiredService<Library>().Load();
 app.Services.GetRequiredService<Radio>().Load();
 
 app.Use(async (http, next) =>
@@ -112,6 +115,11 @@ music.MapPut("/volume", (VolumeBody b, HttpContext http, Radio radio, ActivityLo
 });
 music.MapPut("/station", (StationBody b, HttpContext http, Radio radio, ActivityLog log) =>
     log.Write(Me(http)!, "station", $"chose {radio.Tune(b.Id).Name}"));
+music.MapPost("/skip", (HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.Skip();
+    log.Write(Me(http)!, "skip", "skipped a song");
+});
 
 var sound = api.MapGroup("/radio").AddEndpointFilter(Needs(Permission.Sound)).AddEndpointFilter(AnswerWithView);
 sound.MapPut("/eq", (EqBody b, HttpContext http, Radio radio, ActivityLog log) =>
@@ -143,6 +151,11 @@ plan.MapPut("/slots", (SlotsBody b, HttpContext http, Radio radio, ActivityLog l
     radio.SetSlots(b.Slots, b.Version);
     log.Write(Me(http)!, "plan", "changed the week plan");
 });
+plan.MapPut("/alarms", (AlarmsBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SetAlarms(b.Alarms, b.Version);
+    log.Write(Me(http)!, "alarms", "changed the alarms");
+});
 plan.MapPut("/stations", (StationsBody b, HttpContext http, Radio radio, ActivityLog log) =>
 {
     var before = radio.View.Radio.Stations;
@@ -166,6 +179,40 @@ api.MapPost("/stations/test", async (TestBody b, IHttpClientFactory http, Cancel
     using var answer = await http.CreateClient("engine").PostAsJsonAsync("/probe", new { url = b.Url }, stop);
     return answer.IsSuccessStatusCode ? Results.Content(await answer.Content.ReadAsStringAsync(stop), "application/json") : Results.Ok(new { result = "failed" });
 }).AddEndpointFilter(Needs(Permission.Plan));
+
+// ---------------------------------------------------------------- sound effects and own music
+
+var effects = api.MapGroup("/effects").AddEndpointFilter(Needs(Permission.Effects));
+effects.MapPost("/{id}", (string id, HttpContext http, Ringer ringer) => ringer.Play(Me(http)!, id));
+effects.MapDelete("/", (Ringer ringer) => ringer.Stop());
+
+api.MapGet("/library", (Library library) => library.View).AddEndpointFilter(Needs(Permission.None));
+var files = api.MapGroup("/library").AddEndpointFilter(Needs(Permission.Library)).AddEndpointFilter(AnswerWithLibrary);
+files.MapPost("/", async (string name, bool effect, HttpContext http, Library library, ActivityLog log) =>
+{
+    if (http.Request.ContentLength is not { } length || length == 0) throw new Refused("There is nothing in this file.");
+    if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = Library.MostBytes;
+    var sound = await library.Add(http.Request.Body, length, name, effect, Me(http)!, http.RequestAborted);
+    log.Write(Me(http)!, "library", $"uploaded {sound.Title}");
+});
+files.MapDelete("/{id}", (string id, HttpContext http, Library library, Radio radio, ActivityLog log) =>
+{
+    if (radio.View.Radio.Alarms.Any(a => a.EffectId == id)) throw new Refused("An alarm uses this sound. Change that alarm first.", 409);
+    log.Write(Me(http)!, "library", $"deleted {library.Delete(id).Title}");
+});
+files.MapPut("/playlists/{id}", (string id, PlaylistBody b, HttpContext http, Library library, Radio radio, ActivityLog log) =>
+{
+    // First the dial, because that checks the name. A playlist without songs is silent.
+    radio.SetPlaylist(id, b.Name, b.Color);
+    library.SavePlaylist(id, b.Shuffle, b.Tracks);
+    log.Write(Me(http)!, "playlist", $"changed the playlist {b.Name.Trim()}");
+});
+files.MapDelete("/playlists/{id}", (string id, HttpContext http, Library library, Radio radio, ActivityLog log) =>
+{
+    var name = radio.RemovePlaylist(id);
+    library.DeletePlaylist(id);
+    log.Write(Me(http)!, "playlist", $"deleted the playlist {name}");
+});
 
 // ---------------------------------------------------------------- users
 
@@ -217,6 +264,16 @@ static async ValueTask<object?> AnswerWithView(EndpointFilterInvocationContext c
     return context.HttpContext.RequestServices.GetRequiredService<Radio>().View;
 }
 
+// Open pages read the library again, and the engine gets the new songs.
+static async ValueTask<object?> AnswerWithLibrary(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+{
+    await next(context);
+    var services = context.HttpContext.RequestServices;
+    services.GetRequiredService<Radio>().Changed.Writer.TryWrite(true);
+    await services.GetRequiredService<IHubContext<RadioHub>>().Clients.All.SendAsync("library");
+    return services.GetRequiredService<Library>().View;
+}
+
 static Func<EndpointFilterInvocationContext, EndpointFilterDelegate, ValueTask<object?>> Needs(Permission permission) => (context, next) =>
     Me(context.HttpContext) is not { } me ? throw new Refused("Sign in to change this.", 401)
     : !me.Permissions.HasFlag(permission) ? throw new Refused("Your account may not change this.", 403)
@@ -230,6 +287,8 @@ public sealed record StationBody(string Id);
 public sealed record EqBody(float[] Gains);
 public sealed record PlanBody(bool On);
 public sealed record SlotsBody(Slot[] Slots, long Version);
+public sealed record AlarmsBody(Alarm[] Alarms, long Version);
+public sealed record PlaylistBody(string Name, string Color, bool Shuffle, string[] Tracks);
 public sealed record StationsBody(Station[] Stations, long Version);
 public sealed record TestBody(string Url);
 public sealed record NewUser(string Name, string Password, string[]? Permissions);

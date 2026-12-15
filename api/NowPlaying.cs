@@ -144,7 +144,7 @@ public static class Pictures
 }
 
 /// <summary>Turns the station's text into a track for the pages. The text goes out at once, the cover follows when it is found.</summary>
-public sealed class NowPlaying(Radio radio, Covers covers, IHubContext<RadioHub> hub) : BackgroundService
+public sealed class NowPlaying(Radio radio, Library library, Covers covers, IHubContext<RadioHub> hub) : BackgroundService
 {
     private sealed record Heard(string StationId, string Text);
     private readonly Channel<Heard?> _heard = Channel.CreateBounded<Heard?>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
@@ -169,7 +169,7 @@ public sealed class NowPlaying(Radio radio, Covers covers, IHubContext<RadioHub>
         await foreach (var heard in _heard.Reader.ReadAllAsync(stop))
         {
             var station = radio.View.Radio.Stations.FirstOrDefault(s => s.Id == heard?.StationId);
-            if (heard is null || station is null || TrackText.Read(heard.Text, station.Name) is not { } parts)
+            if (heard is null || station is null || Read(heard.Text, station) is not { } parts)
             {
                 await Show(null, stop);
                 continue;
@@ -192,6 +192,12 @@ public sealed class NowPlaying(Radio radio, Covers covers, IHubContext<RadioHub>
             await Show(new(station.Id, Best(title, found.Title), Best(artist, found.Artist), found.Cover), stop);
         }
     }
+
+    /// <summary>For a playlist the engine names the file, and the library knows the song.</summary>
+    private TrackText.Parts? Read(string text, Station station) =>
+        station.Url != Station.Playlist ? TrackText.Read(text, station.Name)
+        : library.Song(text) is { } song ? new(song.Title, song.Artist, song.Artist is not null)
+        : null;
 
     private async Task Show(Track? track, CancellationToken stop)
     {

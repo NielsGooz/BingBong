@@ -2,12 +2,14 @@
 /** The console's side of the shared radio: state comes in over SignalR, commands go out over HTTP. */
 import { useSyncExternalStore } from "react";
 import { follow, type EngineState, type Radio, type RadioView, type Track } from "./hub";
+import type { Library } from "./library";
 import { playStream, type Player } from "./player";
-import { amsterdam, nextSlot, slotAt, type Slot } from "./schedule";
+import { amsterdam, nextSlot, slotAt, type Alarm, type Slot } from "./schedule";
 import type { Station } from "./stations";
 import type { Link } from "./whep";
 
-export const PERMISSIONS = { music: "Music", sound: "Sound", plan: "Week plan", users: "Users" } as const;
+export type { Library, Sound } from "./library";
+export const PERMISSIONS = { music: "Music", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", users: "Users" } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type User = { id: number; name: string; permissions: Permission[]; blocked: boolean };
 export type Talk = "idle" | "asking" | "recording" | "sending";
@@ -21,6 +23,8 @@ export type State = Radio & {
   /** First-time setup is still open. Null until the server has answered. */
   setup: boolean | null;
   me: User | null;
+  /** Own music and sound effects. Only for people with an account. */
+  library: Library | null;
   /** Whether this device plays the stream. The speaker does not depend on it. */
   listening: boolean;
   link: Link;
@@ -33,8 +37,8 @@ export type State = Radio & {
 };
 
 const initial: State = {
-  paused: false, volume: 0.7, eq: Array(10).fill(0), presets: [], stations: [], slots: [], planOn: false, picked: null, planVersion: 0,
-  online: false, stationId: null, engine: null, track: null, setup: null, me: null,
+  paused: false, volume: 0.7, eq: Array(10).fill(0), presets: [], stations: [], slots: [], planOn: false, picked: null, planVersion: 0, alarms: [],
+  online: false, stationId: null, engine: null, track: null, setup: null, me: null, library: null,
   listening: false, link: "connecting", playing: false, notice: null,
   shittiness: 50, talk: "idle", queue: [],
 };
@@ -76,7 +80,19 @@ export async function readSession() {
     if (r.ok) {
       const s = (await r.json()) as { setup: boolean; user: User | null };
       set({ setup: s.setup, me: s.user });
+      if (s.user) await readLibrary();
+      else set({ library: null });
     }
+  } catch {
+    // Offline. The next connection asks again.
+  }
+}
+
+async function readLibrary() {
+  if (!state.me) return;
+  try {
+    const r = await fetch("/api/library", { cache: "no-store" });
+    if (r.ok) set({ library: (await r.json()) as Library });
   } catch {
     // Offline. The next connection asks again.
   }
@@ -89,6 +105,7 @@ export const connect = () =>
     radio: receive,
     track: (track) => set({ track }),
     session: () => void readSession(),
+    library: () => void readLibrary(),
     online: (online) => {
       if (online) void readSession();
       set({ online });
@@ -176,6 +193,12 @@ export const engine = {
   setSlots: (slots: Slot[]) => change("plan", { slots }, "radio/slots", { slots, version: state.planVersion }),
   setStations: (stations: Station[]) => change("plan", {}, "radio/stations", { stations, version: state.planVersion }),
   setLogo: (id: string, picture: Blob | null) => change("plan", {}, `radio/stations/${id}/logo`, picture, picture ? "PUT" : "DELETE"),
+  setAlarms: (alarms: Alarm[]) => change("plan", { alarms }, "radio/alarms", { alarms, version: state.planVersion }),
+  skip: () => change("music", {}, "radio/skip", null, "POST"),
+  playEffect: (id: string) => call("POST", `effects/${id}`).then(() => set({ notice: null }), (e: Error) => set({ notice: e.message })),
+  stopEffect: () => call("DELETE", "effects").catch((e: Error) => set({ notice: e.message })),
+  sounds: () => state.library?.sounds ?? [],
+  setLibrary: (library: Library) => set({ library }),
   /** The engine connects for real and listens for real sound. */
   test: (url: string) =>
     call<{ result: "sound" | "silent" | "failed" }>("POST", "stations/test", { url }).then(

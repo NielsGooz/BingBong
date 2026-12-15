@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -21,6 +22,8 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
     /// <summary>One line that ffmpeg wrote about itself.</summary>
     protected virtual void Said(string line) => log.LogInformation("{Name}: {Line}", name, line);
     protected virtual void Starting() { }
+    /// <summary>The process did its work and the next one can start at once.</summary>
+    protected virtual bool Finished => false;
     /// <summary>Moves audio until the process ends. Blocking, on its own thread.</summary>
     protected abstract void Pump(Process process, CancellationToken stop);
     protected void Progress() => Volatile.Write(ref _progressAt, Stopwatch.GetTimestamp());
@@ -45,6 +48,11 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
             catch (Exception) { /* Shutting down: a broken pipe is expected here. */ }
             _running = false;
             if (stop.IsCancellationRequested) return;
+            if (Finished)
+            {
+                delay = 0.5;
+                continue;
+            }
             Interlocked.Increment(ref _restarts);
             if (Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(30)) delay = 0.5;
             log.LogWarning("{Name} stopped, next try in {Delay} s", name, delay);
@@ -113,13 +121,15 @@ public abstract class Ffmpeg(string name, ILogger log) : BackgroundService
     }
 }
 
-/// <summary>Decodes a file (in a loop) or a radio stream into the ring buffer.</summary>
-public sealed partial class Decoder(string id, string source, Ring ring, ILogger log) : Ffmpeg($"decoder {id}", log)
+/// <summary>Decodes a radio stream, or the songs of a playlist one after the other, into the ring buffer.</summary>
+public sealed partial class Decoder(Source source, Reel? reel, Library library, Ring ring, ILogger log) : Ffmpeg($"decoder {source.Id}", log)
 {
+    private Item? _item;
+    private bool _gotSound;
     private readonly Queue<(long At, string Text)> _coming = [];
     private string _title = "";
 
-    /// <summary>The track text that belongs to the sound of this moment, as the station sent it. Empty when there is none.</summary>
+    /// <summary>The track text that belongs to the sound of this moment, as the station sent it, or the id of the song. Empty when there is none.</summary>
     public string Title
     {
         get
@@ -143,10 +153,17 @@ public sealed partial class Decoder(string id, string source, Ring ring, ILogger
 
     // ffmpeg reports track text at level verbose only.
     protected override string LogLevel => "level+repeat+verbose";
-    protected override void Starting() => Expect("");
+    protected override void Starting()
+    {
+        _gotSound = false;
+        _item = reel?.Next();
+        Expect(_item?.Id ?? "");
+    }
+    // A song that gave no sound counts as trouble: the next one starts after a pause, so a broken list cannot run wild.
+    protected override bool Finished => reel is not null && _gotSound;
     protected override void Said(string line)
     {
-        if (Update().Match(line) is { Success: true } m)
+        if (reel is null && Update().Match(line) is { Success: true } m)
         {
             if (m.Groups[1].Value == "StreamTitle") Expect(m.Groups[2].Value.Trim() is { Length: > 300 } long_ ? long_[..300] : m.Groups[2].Value.Trim());
             // Some stations mark an advert that way, with the name of the advert as title.
@@ -168,8 +185,10 @@ public sealed partial class Decoder(string id, string source, Ring ring, ILogger
     protected override IEnumerable<string> Arguments =>
     [
         "-nostdin",
-        .. IsLive(source) ? NetworkOptions : ["-stream_loop", "-1"],
-        "-i", source, "-vn", "-f", "f32le", "-ar", $"{Audio.Rate}", "-ac", $"{Audio.Channels}", "pipe:1",
+        .. _item is { } song
+            ? [.. library.Open(song.Id), "-map", "0:a:0", "-af", string.Create(CultureInfo.InvariantCulture, $"volume={song.Gain:0.0}dB")]
+            : (string[])[.. NetworkOptions, "-i", source.Url!],
+        "-vn", "-f", "f32le", "-ar", $"{Audio.Rate}", "-ac", $"{Audio.Channels}", "pipe:1",
     ];
 
     protected override void Pump(Process process, CancellationToken stop)
@@ -185,6 +204,7 @@ public sealed partial class Decoder(string id, string source, Ring ring, ILogger
                 Progress();
                 Thread.Sleep(5);
             }
+            _gotSound = true;
             Progress();
         }
     }

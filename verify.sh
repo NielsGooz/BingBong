@@ -12,7 +12,7 @@ step() { printf '\n== %s\n' "$*"; }
 step "Engine: sound tests"
 dotnet test engine.tests -c Release --nologo -v q
 
-step "API: accounts, permissions and week plan"
+step "API: accounts, permissions, week plan, library and alarms"
 dotnet test api.tests --nologo -v q
 
 step "Web: types, lint, logic tests"

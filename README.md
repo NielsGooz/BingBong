@@ -4,16 +4,19 @@ Self-hosted radio for the whole company, with a week plan, a live equaliser and 
 
 ![The BingBong console with the song, the album cover and the station on the display](docs/console.png)
 
-The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, or hold the red button and make an announcement.
+The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, ring the break bell, or hold the red button and make an announcement.
 
 > [!IMPORTANT]
-> BingBong is in early development. Radio, week plan, equaliser and accounts are shared by everyone. The intercom and announcements are still a preview that only you hear. See [Status](#status).
+> BingBong is in early development. Radio, own music, sound effects, week plan, equaliser and accounts are shared by everyone. The intercom and announcements are still a preview that only you hear. See [Status](#status).
 
 ## Features
 
 - Real radio streams, the same sound on every device. Eight Dutch stations are included, and you can add your own.
 - Song, artist and album cover on every screen, in step with the sound. Each station can have its own logo.
 - A strict week plan. Drag blocks to plan stations per day. An empty block is silence.
+- Your own music in playlists, for example for the company party. A playlist works like a station: pick it by hand or plan it.
+- Sound effects on big keys: break bell, gong, alarm, or sounds you upload. The music gets softer while they play.
+- Alarms at a fixed time, such as the break bell every workday at 10:00. They ring even while the music is paused.
 - A 10-band equaliser with shared presets, volume and pause.
 - Accounts made in the app, with permissions per feature and an activity log. Listening needs no account.
 - VU meters with real needle behaviour, driven by the sound engine.
@@ -28,15 +31,13 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 **Planned**
 
 - The intercom and announcements on the shared speaker.
-- Sound effects and scheduled alarms, such as a break bell.
-- Your own music and playlists, for example for the company party.
 - A status page that proves the sound really plays.
 
 [PLAN.md](PLAN.md) has the phases and the decisions behind them.
 
-| Hold to talk | On a phone | Week plan on a phone |
+| Hold to talk | Sound effects on a phone | Week plan on a phone |
 |---|---|---|
-| ![The console turns red while someone talks](docs/talking.png) | <img src="docs/phone-sound.png" alt="The sound panel on a phone" width="260"> | <img src="docs/phone-week.png" alt="The week plan on a phone" width="260"> |
+| ![The console turns red while someone talks](docs/talking.png) | <img src="docs/phone-effects.png" alt="The sound effect keys on a phone" width="260"> | <img src="docs/phone-week.png" alt="The week plan on a phone" width="260"> |
 
 ## Status
 
@@ -44,6 +45,8 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 |---|---|
 | Radio, equaliser, volume, pause | Works for everyone at once. A change is heard in about 0.2 s. |
 | Song, artist, cover, station logo | Works with stations that send track text. All eight included stations do. |
+| Own music and playlists | Works. Files are brought to the same loudness as the radio. |
+| Sound effects and alarms | Work. An effect is heard in about 0.2 s. |
 | Week plan | Works. The server follows it, also when no console is open. |
 | Accounts, permissions, activity log | Works. The server checks every command. |
 | Intercom and announcements | Preview in your own browser. |
@@ -75,15 +78,21 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
-**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, sound, week plan or users. Taking one away works at once.
+**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, sound, week plan, library, effects or users. Taking one away works at once.
 
 ![The admin gives each person their own permissions](docs/users.png)
 
 **Logos.** Click **Edit stations**, then the coloured tile of a station, and choose a picture. Any picture your browser can open works.
 
+**Your own music.** Click **Edit music and sounds** next to the effect keys. Upload files there, up to 300 MB each, and make a playlist. MP3, M4A, FLAC, Ogg, Opus, WAV, AAC, WMA and AIFF work. Title and artist come from the tags in the file, or from a name like `Artist - Title.mp3`. Together the files can take 20 GB. Change that with `LIBRARY_GB` in `.env`.
+
+![The library with a playlist open](docs/library.png)
+
+**Alarms.** Click **Alarms** above the week plan, then choose a time, a sound and the days. An alarm works on its own, also when the week plan is off.
+
 **Album covers.** The server looks covers up in Apple's iTunes Search and sends only the artist and title. Your browsers get the cover from your own server. To switch this off, put `COVERS=` in `.env`.
 
-**Backup.** Accounts, stations, logos, week plan and log are in one Docker volume, `bingbong_api-data`. Stop the `api` service before you copy it.
+**Backup.** Accounts, stations, logos, week plan and log are in the Docker volume `bingbong_api-data`. Uploaded music and sounds are in `bingbong_library`. Copy both together, and stop the `api` service before you do.
 
 **Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. BingBong is made for a local network. Do not put it on the internet.
 
@@ -99,6 +108,8 @@ flowchart LR
   api -- SignalR --> browsers
   browsers -- commands over HTTPS --> api
   api --- db[(SQLite)]
+  api -- uploads --> files[(Music and sounds)]
+  files --> engine
 ```
 
 - The **engine** does all mixing and sound processing in frames of 20 ms. It keeps playing while the API restarts.
@@ -111,7 +122,7 @@ flowchart LR
 | Command | What it does |
 |---|---|
 | `dotnet test engine.tests -c Release` | Tests the sound processing |
-| `dotnet test api.tests` | Tests accounts, permissions and the week plan |
+| `dotnet test api.tests` | Tests accounts, permissions, the week plan, the library and alarms |
 | `pnpm --dir web test` | Tests the week plan and equaliser logic of the console |
 | `pnpm --dir web dev` | Starts the console on http://localhost:3000, connected to the server on this computer |
 | `./verify.sh` | Runs everything, including the containers and the browser tests |
@@ -122,7 +133,7 @@ The engine and the API need the [.NET 10 SDK](https://dotnet.microsoft.com/downl
 
 ## Music rights
 
-BingBong does not include any music. Playing radio or music at work usually needs a licence. In the Netherlands that is Buma/Stemra and Sena. Station names, logos and album covers belong to their owners, and BingBong is not connected to them. The song and cover in the pictures above are invented.
+BingBong does not include any music. The built-in sound effects are calculated by its own code, so they are free to use. Playing radio or your own music files at work usually needs a licence. In the Netherlands that is Buma/Stemra and Sena. Station names, logos and album covers belong to their owners, and BingBong is not connected to them. The song and cover in the pictures above are invented.
 
 ## License
 

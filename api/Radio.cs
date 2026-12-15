@@ -6,15 +6,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BingBong.Api;
 
-/// <summary>Logo changes with the picture, so pages know when to fetch it again. Null means there is none.</summary>
-public sealed record Station(string Id, string Name, string Url, string Color, string? Logo = null);
+/// <summary>
+/// Logo changes with the picture, so pages know when to fetch it again. Null means there is none.
+/// A playlist is a station too, with a fixed word as address. So it can be chosen and planned like any other.
+/// </summary>
+public sealed record Station(string Id, string Name, string Url, string Color, string? Logo = null)
+{
+    public const string Playlist = "playlist:";
+}
 /// <summary>Day 0 is Monday. Times are minutes since local midnight, the end is exclusive, 1440 is midnight.</summary>
 public sealed record Slot(string Id, int Day, int Start, int End, string StationId);
 public sealed record Preset(string Name, float[] Gains);
+/// <summary>A sound effect at a fixed minute of the day, also while the plan is off or the music is paused.</summary>
+public sealed record Alarm(string Id, int[] Days, int Minute, string EffectId, bool On);
 
 /// <summary>Everything people can set. PlanVersion counts changes to blocks and stations, so two editors cannot overwrite each other unseen.</summary>
 public sealed record RadioState(
-    bool Paused, float Volume, float[] Eq, Preset[] Presets, Station[] Stations, Slot[] Slots, bool PlanOn, string? Picked, long PlanVersion)
+    bool Paused, float Volume, float[] Eq, Preset[] Presets, Station[] Stations, Slot[] Slots, bool PlanOn, string? Picked, long PlanVersion,
+    Alarm[] Alarms, int Turn)
 {
     private const string Triton = "https://playerservices.streamtheworld.com/api/livestream-redirect/";
 
@@ -29,20 +38,32 @@ public sealed record RadioState(
         new("sky", "Sky Radio", Triton + "SKYRADIO.mp3", "#5edcff"),
         new("radio10", "Radio 10", Triton + "RADIO10.mp3", "#9be67c"),
         new("slam", "SLAM!", "https://stream.slam.nl/slam_mp3", "#f6efd9"),
-    ], [], false, null, 1);
+    ], [], false, null, 1, [], 0);
 
     /// <summary>The plan is strict: while it is on, only the plan decides, and an empty block is silence.</summary>
     public string? WantedAt(DateTimeOffset now, TimeZoneInfo zone)
     {
         if (!PlanOn) return Picked;
-        var local = TimeZoneInfo.ConvertTime(now, zone);
-        var day = ((int)local.DayOfWeek + 6) % 7;
-        var minute = local.Hour * 60 + local.Minute;
+        var (day, minute) = Local(now, zone);
         return Slots.FirstOrDefault(s => s.Day == day && s.Start <= minute && minute < s.End)?.StationId;
+    }
+
+    public Alarm[] AlarmsAt(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var (day, minute) = Local(now, zone);
+        return [.. Alarms.Where(a => a.On && a.Minute == minute && a.Days.Contains(day))];
+    }
+
+    private static (int Day, int Minute) Local(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, zone);
+        return (((int)local.DayOfWeek + 6) % 7, local.Hour * 60 + local.Minute);
     }
 }
 
-public sealed record Source(string Id, string Url);
+public sealed record Item(string Id, double Gain);
+/// <summary>A station has a Url. A playlist has Items, and Turn goes up to skip a song.</summary>
+public sealed record Source(string Id, string? Url, Item[]? Items = null, bool Shuffle = false, int Turn = 0);
 public sealed record Desired(string Token, bool Paused, float Volume, float[] Eq, Source? Source);
 /// <summary>A higher revision is newer. Pages get views over two roads, so they can arrive out of order.</summary>
 public sealed record RadioView(RadioState Radio, string? StationId, long Revision);
@@ -54,7 +75,7 @@ public sealed class Refused(string message, int status = 400) : Exception(messag
 }
 
 /// <summary>The one shared state. Changes go one at a time and are saved before anyone sees them.</summary>
-public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, IConfiguration config)
+public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, IConfiguration config, Library library)
 {
     private readonly TimeZoneInfo _zone = TimeZoneInfo.FindSystemTimeZoneById(config["TIME_ZONE"] ?? "Europe/Amsterdam");
     private readonly Lock _gate = new(); // Never held during disk access: the engine and the pages wait for it.
@@ -80,7 +101,9 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
     public void Load()
     {
         using var d = db.CreateDbContext();
-        if (d.Settings.Find("radio") is { } saved) _state = JsonSerializer.Deserialize<RadioState>(saved.Value)!;
+        if (d.Settings.Find("radio") is not { } saved) return;
+        var state = JsonSerializer.Deserialize<RadioState>(saved.Value)!;
+        _state = state with { Alarms = state.Alarms ?? [] }; // Saved before there were alarms.
     }
 
     /// <summary>The sound first, then the disk: on a busy computer saving can take seconds. The caller still waits for it. A change that cannot be saved is undone.</summary>
@@ -134,7 +157,11 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
         }
         var s = view.Radio;
         var station = s.Stations.FirstOrDefault(x => x.Id == view.StationId);
-        var orders = new Desired("", s.Paused, s.Volume, s.Eq, station is null ? null : new(station.Id, station.Url));
+        var source = station is null ? null
+            : station.Url != Station.Playlist ? new Source(station.Id, station.Url)
+            : library.Play(station.Id) is { } list ? new Source(station.Id, null, list.Items, list.Shuffle, s.Turn)
+            : null;
+        var orders = new Desired("", s.Paused, s.Volume, s.Eq, source);
         return orders with { Token = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(orders)))[..16] };
     }
 
@@ -158,6 +185,54 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
             return s with { Picked = id, Paused = false };
         });
         return station!;
+    }
+
+    /// <summary>Goes to the next song. Also with the plan on: the plan decides which playlist sounds, not which song.</summary>
+    public void Skip() => Change(s =>
+        s.Stations.Any(x => x.Url == Station.Playlist && x.Id == s.WantedAt(clock.GetUtcNow(), _zone)) ? s with { Turn = s.Turn + 1 }
+        : throw new Refused("Only a song from a playlist can be skipped.", 409));
+
+    public Alarm[] AlarmsNow()
+    {
+        lock (_gate) return _state.AlarmsAt(clock.GetUtcNow(), _zone);
+    }
+
+    public void SetAlarms(Alarm[] alarms, long version) => Change(s =>
+    {
+        CheckVersion(s, version);
+        if (alarms.Length > 100) throw new Refused("There is room for 100 alarms.");
+        if (alarms.DistinctBy(x => x.Id).Count() != alarms.Length) throw new Refused("Two alarms have the same id.");
+        foreach (var x in alarms)
+        {
+            if (x.Id is not { Length: > 0 and <= 40 } || x.Minute is < 0 or >= 1440) throw new Refused("An alarm has a time that cannot be right.");
+            if (x.Days is not { Length: > 0 } || x.Days.Any(d => d is < 0 or > 6)) throw new Refused("Pick at least one day.");
+            if (library.Effect(x.EffectId) is null) throw new Refused("An alarm uses a sound that no longer exists.");
+        }
+        return s with { Alarms = alarms, PlanVersion = s.PlanVersion + 1 };
+    });
+
+    /// <summary>Puts a playlist on the dial, after the stations, or changes its name and colour.</summary>
+    public void SetPlaylist(string id, string name, string color) => Change(s =>
+    {
+        var old = s.Stations.FirstOrDefault(x => x.Id == id);
+        if (old is not null && old.Url != Station.Playlist) throw new Refused("This is a station, not a playlist.", 409);
+        if (old is null && s.Stations.Length >= 60) throw new Refused("There is room for 60 stations and playlists.");
+        var made = new Station(id, name?.Trim() ?? "", Station.Playlist, color, old?.Logo);
+        CheckStation(made);
+        return s with { Stations = old is null ? [.. s.Stations, made] : [.. s.Stations.Select(x => x.Id == id ? made : x)], PlanVersion = s.PlanVersion + 1 };
+    });
+
+    /// <summary>Takes a playlist off the dial and out of the week plan.</summary>
+    public string RemovePlaylist(string id)
+    {
+        var name = "";
+        Change(s =>
+        {
+            name = s.Stations.FirstOrDefault(x => x.Id == id && x.Url == Station.Playlist)?.Name ?? throw new Refused("This playlist no longer exists.", 404);
+            return Only(s, [.. s.Stations.Where(x => x.Id != id)]);
+        });
+        ForgetLogos();
+        return name;
     }
 
     public void SetEq(float[] gains)
@@ -205,7 +280,12 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
     public void SetStations(Station[] stations, long version)
     {
         ChangeStations(stations, version);
-        var known = stations.Select(x => x.Id).ToArray();
+        ForgetLogos();
+    }
+
+    private void ForgetLogos()
+    {
+        var known = View.Radio.Stations.Select(x => x.Id).ToArray();
         using var d = db.CreateDbContext();
         d.Logos.Where(l => !known.Contains(l.Id)).ExecuteDelete();
     }
@@ -213,24 +293,35 @@ public sealed partial class Radio(IDbContextFactory<Db> db, TimeProvider clock, 
     private void ChangeStations(Station[] stations, long version) => Change(s =>
     {
         CheckVersion(s, version);
-        if (stations.Length > 60) throw new Refused("There is room for 60 stations.");
+        // Playlists belong to the library. Here they stay as they are, whatever the page sends along.
+        stations = [.. stations.Where(x => x.Url != Station.Playlist), .. s.Stations.Where(x => x.Url == Station.Playlist)];
+        if (stations.Length > 60) throw new Refused("There is room for 60 stations and playlists.");
         if (stations.DistinctBy(x => x.Id).Count() != stations.Length) throw new Refused("Two stations have the same id.");
-        foreach (var x in stations)
-        {
-            if (x.Id is not { Length: > 0 and <= 40 } || x.Name?.Trim() is not { Length: > 0 and <= 24 }) throw new Refused("A station name has 1 to 24 characters.");
-            if (!Uri.TryCreate(x.Url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || x.Url.Length > 500) throw new Refused("The stream address must start with https:// or http://.");
-            if (!Colour().IsMatch(x.Color ?? "")) throw new Refused("A station has an unknown colour.");
-        }
+        foreach (var x in stations) CheckStation(x);
+        // Logos have their own command, so what a page sends along here does not count.
+        return Only(s, [.. stations.Select(x => x with { Logo = s.Stations.FirstOrDefault(o => o.Id == x.Id)?.Logo })]);
+    });
+
+    private static void CheckStation(Station x)
+    {
+        if (x.Id is not { Length: > 0 and <= 40 } || x.Name?.Trim() is not { Length: > 0 and <= 24 }) throw new Refused("A name has 1 to 24 characters.");
+        if (x.Url != Station.Playlist && (!Uri.TryCreate(x.Url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || x.Url.Length > 500))
+            throw new Refused("The stream address must start with https:// or http://.");
+        if (!Colour().IsMatch(x.Color ?? "")) throw new Refused("A station has an unknown colour.");
+    }
+
+    /// <summary>With these stations only. Blocks of the others go too.</summary>
+    private static RadioState Only(RadioState s, Station[] stations)
+    {
         var known = stations.Select(x => x.Id).ToHashSet();
         return s with
         {
-            // Logos have their own command, so what a page sends along here does not count.
-            Stations = [.. stations.Select(x => x with { Logo = s.Stations.FirstOrDefault(o => o.Id == x.Id)?.Logo })],
+            Stations = stations,
             Slots = [.. s.Slots.Where(x => known.Contains(x.StationId))],
             Picked = s.Picked is { } p && known.Contains(p) ? p : null,
             PlanVersion = s.PlanVersion + 1,
         };
-    });
+    }
 
     /// <summary>Sets the logo of a station, or removes it.</summary>
     public Station SetLogo(string id, byte[]? picture)

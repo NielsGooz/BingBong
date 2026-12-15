@@ -11,11 +11,15 @@ public enum Permission
     Music = 1,
     /// <summary>Equaliser and presets.</summary>
     Sound = 2,
-    /// <summary>Week plan and stations.</summary>
+    /// <summary>Week plan, alarms and stations.</summary>
     Plan = 4,
     /// <summary>Accounts, permissions and the activity log.</summary>
     Users = 8,
-    All = Music | Sound | Plan | Users,
+    /// <summary>Upload and delete music and sound effects, make playlists.</summary>
+    Library = 16,
+    /// <summary>Play a sound effect now.</summary>
+    Effects = 32,
+    All = Music | Sound | Plan | Users | Library | Effects,
 }
 
 public sealed class User
@@ -55,12 +59,36 @@ public sealed class Logo
     public required byte[] Bytes { get; set; }
 }
 
+/// <summary>An uploaded song or sound effect. The file itself is in the library folder, with the id as its name.</summary>
+public sealed class Sound
+{
+    public required string Id { get; set; }
+    public bool Effect { get; set; }
+    public required string Title { get; set; }
+    public string? Artist { get; set; }
+    public double Seconds { get; set; }
+    /// <summary>In dB. Makes every song equally loud.</summary>
+    public double Gain { get; set; }
+    public long Bytes { get; set; }
+    public long At { get; set; }
+    public required string By { get; set; }
+}
+
+public sealed class Playlist
+{
+    public required string Id { get; set; }
+    public bool Shuffle { get; set; }
+    public List<string> Tracks { get; set; } = [];
+}
+
 public sealed class Db(DbContextOptions<Db> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<Activity> Activity => Set<Activity>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<Logo> Logos => Set<Logo>();
+    public DbSet<Sound> Sounds => Set<Sound>();
+    public DbSet<Playlist> Playlists => Set<Playlist>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {

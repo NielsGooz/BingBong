@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Artwork, logoOf } from "./artwork";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { engine, useEngine } from "@/lib/engine";
-import { colorFor } from "@/lib/stations";
+import { colorFor, PLAYLIST } from "@/lib/stations";
 
 const RESULT = {
   testing: "Listening for sound…",
@@ -74,16 +74,18 @@ export function Stations({ close }: { close: () => void }) {
                 </label>
                 <b>{s.name}</b>
                 <span>
-                  {new URL(s.url).hostname}
+                  {s.url === PLAYLIST ? "Playlist" : new URL(s.url).hostname}
                   {s.logo && (
                     <button className="link" onClick={() => engine.setLogo(s.id, null)} aria-label={`Remove the logo of ${s.name}`}>
                       Remove logo
                     </button>
                   )}
                 </span>
-                <button className={doomed === s.id ? "key danger" : "key"} onClick={() => remove(s.id)} aria-label={`Remove ${s.name}`}>
-                  {doomed === s.id ? `Remove with ${used} planned ${used === 1 ? "block" : "blocks"}` : "Remove"}
-                </button>
+                {s.url !== PLAYLIST && (
+                  <button className={doomed === s.id ? "key danger" : "key"} onClick={() => remove(s.id)} aria-label={`Remove ${s.name}`}>
+                    {doomed === s.id ? `Remove with ${used} planned ${used === 1 ? "block" : "blocks"}` : "Remove"}
+                  </button>
+                )}
               </li>
             );
           })}

@@ -9,7 +9,7 @@ namespace BingBong.Api;
 
 public sealed record UserView(int Id, string Name, string[] Permissions, bool Blocked)
 {
-    private static readonly Permission[] Each = [Permission.Music, Permission.Sound, Permission.Plan, Permission.Users];
+    private static readonly Permission[] Each = [Permission.Music, Permission.Sound, Permission.Plan, Permission.Library, Permission.Effects, Permission.Users];
     public static UserView Of(User u) => new(u.Id, u.Name, Names(u.Permissions), u.Blocked);
     public static string[] Names(Permission p) => [.. Each.Where(x => p.HasFlag(x)).Select(Label)];
     public static Permission Parse(string[]? names) => (names ?? []).Aggregate(Permission.None, (sum, n) =>

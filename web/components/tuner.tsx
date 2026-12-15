@@ -6,6 +6,7 @@ import { engine, planText, playingNow, useEngine, useMay } from "@/lib/engine";
 import { onFrame } from "@/lib/live";
 import { tellDevice } from "@/lib/player";
 import { amsterdam, DAYS, hhmm } from "@/lib/schedule";
+import { PLAYLIST } from "@/lib/stations";
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 1.6) as [number, number, number];
 
@@ -147,6 +148,11 @@ export function Tuner({ onStations }: { onStations: () => void }) {
                 {" "}
                 Next: {plan.nextName}, {plan.next.day === plan.day ? "" : `${DAYS[plan.next.day]} `}at {hhmm(plan.next.start)}.
               </span>
+            )}
+            {track && music && station?.url === PLAYLIST && (
+              <button className="link next-song" onClick={() => engine.skip()}>
+                Next song
+              </button>
             )}
             {silent && (
               <button className="link" onClick={() => engine.setPlanOn(false)}>

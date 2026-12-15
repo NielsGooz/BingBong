@@ -6,7 +6,7 @@ Company web radio: shared sound, strict week plan, intercom. Read PLAN.md for de
 
 - `./verify.sh` runs every check. It must pass before a phase is committed.
 - `docker compose up -d --build` starts the server. Copy `.env.example` to `.env` first.
-- `dotnet test engine.tests -c Release` runs the sound tests, `dotnet test api.tests` the accounts, permissions and week plan.
+- `dotnet test engine.tests -c Release` runs the sound tests, `dotnet test api.tests` the accounts, permissions, week plan, library and alarms.
 - `dotnet tool restore`, then `DATA=/tmp/x dotnet ef migrations add <Name> --project api` after a change in `api/Data.cs`. Never edit a migration that was released.
 - `pnpm --dir web dev` starts the console on http://localhost:3000, connected to the server on https://localhost (or `SERVER`).
 - The browser tests need the test containers and an empty database, so `verify.sh` starts them.
@@ -21,6 +21,8 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 
 - `engine/` owns all mixing and sound processing. It keeps playing when the API is down.
 - `api/` owns accounts, stations, week plan and the activity log. It is the only client of the engine, and sends the full set of orders each time. The engine stores the last set and plays on without the API.
+- `engine/Library.cs` inspects uploads and plays playlists, `engine/Effects.cs` holds the built-in sounds. The volume `library` is shared: the API writes, the engine only reads.
+- `api/Library.cs` keeps files and playlists, `api/Ringer.cs` plays effects and rings alarms. A playlist is a `Station` with the address `playlist:`.
 - `api/NowPlaying.cs` reads the track text and looks up covers. Pages never load pictures from outside.
 - `web/` is a static Next.js export, served by nginx with TLS.
 - `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` is a preview: talking and announcing are heard in that browser only.
@@ -40,6 +42,8 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 
 - The week plan is strict. While it is on, an empty block is silence and nobody can pick a station.
 - A change goes to the engine first and to the disk second. Saving can take seconds on a busy computer.
+- Effects and alarms sound over everything, also during a pause and with the plan off. One at a time, with a waiting time per person.
+- ffmpeg opens uploads with a whitelist of protocols and formats. Never open an uploaded file without it.
 - The server checks permissions on every command. The console only hides what is not allowed. A test finds commands without a check.
 - The SignalR hub is for listening only. Commands are HTTP requests.
 - Never say sound works because code compiles. Measure it.

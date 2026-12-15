@@ -16,15 +16,20 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
     public FakeTimeProvider Clock { get; } = new(now ?? new(2026, 12, 15, 9, 0, 0, TimeSpan.Zero));
     public ConcurrentQueue<JsonElement> Orders { get; } = new();
     public ConcurrentQueue<string> Asked { get; } = new();
+    /// <summary>The sound effects that the engine was asked to play.</summary>
+    public ConcurrentQueue<string> Rung { get; } = new();
+    public volatile bool Busy;
     public static readonly byte[] Png = [0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 1, 2, 3, 4];
 
     protected override void ConfigureWebHost(IWebHostBuilder web)
     {
         web.UseSetting("DATA", data);
+        web.UseSetting("LIBRARY", Path.Combine(data, "library"));
+        web.UseSetting("LIBRARY_GB", "0.000002"); // 2000 bytes
         web.ConfigureTestServices(s =>
         {
             s.AddSingleton<TimeProvider>(Clock);
-            s.AddHttpClient("engine").ConfigurePrimaryHttpMessageHandler(() => new Engine(Orders));
+            s.AddHttpClient("engine").ConfigurePrimaryHttpMessageHandler(() => new Engine(this, Path.Combine(data, "library")));
             s.AddHttpClient("covers").ConfigurePrimaryHttpMessageHandler(() => new Shop(Asked));
         });
     }
@@ -50,18 +55,32 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
         }
     }
 
-    private sealed class Engine(ConcurrentQueue<JsonElement> orders) : HttpMessageHandler
+    /// <summary>A file that says "sound 12 -20" is 12 s long with a loudness of -20. Anything else has no sound.</summary>
+    private sealed class Engine(Server server, string library) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
         {
-            if (request.Method != HttpMethod.Put) return new(HttpStatusCode.ServiceUnavailable);
-            orders.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(stop));
-            return new(HttpStatusCode.OK);
+            async Task<string> Id() => (await request.Content!.ReadFromJsonAsync<JsonElement>(stop)).GetProperty("id").GetString()!;
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/desired":
+                    server.Orders.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(stop));
+                    return new(HttpStatusCode.OK);
+                case "/play":
+                    if (server.Busy) return new(HttpStatusCode.Conflict);
+                    server.Rung.Enqueue(await Id());
+                    return new(HttpStatusCode.OK);
+                case "/inspect":
+                    var says = (await File.ReadAllTextAsync(Path.Combine(library, await Id()), stop)).Split(' ');
+                    return says[0] != "sound" ? new(HttpStatusCode.BadRequest)
+                        : new(HttpStatusCode.OK) { Content = JsonContent.Create(new { seconds = double.Parse(says[1]), title = says.ElementAtOrDefault(3), artist = says.ElementAtOrDefault(4), loudness = double.Parse(says[2]) }) };
+                default: return new(HttpStatusCode.ServiceUnavailable);
+            }
         }
     }
 }
 
-public sealed class ApiTests : IDisposable
+public sealed partial class ApiTests : IDisposable
 {
     private const string Secret = "correct horse";
     private readonly string _data = Directory.CreateTempSubdirectory("bingbong").FullName;
@@ -129,19 +148,22 @@ public sealed class ApiTests : IDisposable
         var commands = server.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => !open.Contains("/" + e.RoutePattern.RawText!.Trim('/')))
             .Select(e => (Path: "/" + e.RoutePattern.RawText!.Trim('/').Replace("{id:int}", "1").Replace("{name}", "x").Replace("{id}", "npo1"), Method: e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods[0]))
+            .Select(e => (Path: (e.Method, e.Path) == ("POST", "/api/library") ? "/api/library?name=x&effect=true" : e.Path, e.Method))
             .Where(e => e.Path.StartsWith("/api")).ToArray();
         Assert.True(commands.Length >= 15, $"only {commands.Length} commands found");
         foreach (var (path, method) in commands)
         {
             HttpRequestMessage Ask() => new(new(method!), path) { Content = method is "GET" or "DELETE" ? null : Body(path) };
             Assert.True((await server.Visitor().SendAsync(Ask())).StatusCode == HttpStatusCode.Unauthorized, $"{method} {path} is open to everyone");
-            if (path != "/api/password") Assert.True((await nobody.SendAsync(Ask())).StatusCode == HttpStatusCode.Forbidden, $"{method} {path} needs no permission");
+            if (path != "/api/password" && (method, path) != ("GET", "/api/library")) Assert.True((await nobody.SendAsync(Ask())).StatusCode == HttpStatusCode.Forbidden, $"{method} {path} needs no permission");
         }
 
         static JsonContent Body(string path) => path switch
         {
             "/api/radio/eq" or "/api/radio/presets/x" => JsonContent.Create(new { gains = new float[10] }),
             "/api/radio/slots" => JsonContent.Create(new { slots = Array.Empty<object>(), version = 1 }),
+            "/api/radio/alarms" => JsonContent.Create(new { alarms = Array.Empty<object>(), version = 1 }),
+            "/api/library/playlists/npo1" => JsonContent.Create(new { name = "x", color = "#ffffff", shuffle = true, tracks = Array.Empty<string>() }),
             "/api/radio/stations" => JsonContent.Create(new { stations = Array.Empty<object>(), version = 1 }),
             _ => JsonContent.Create(new { paused = true, volume = 0, id = "npo1", on = true, url = "https://x", name = "x", password = "x", blocked = false, current = "x", next = "x" }),
         };
@@ -155,15 +177,20 @@ public sealed class ApiTests : IDisposable
         var (music, _) = await Person(server, admin, "Music", "music");
         var (sound, _) = await Person(server, admin, "Sound", "sound");
         var (plan, _) = await Person(server, admin, "Plan", "plan");
+        var (library, _) = await Person(server, admin, "Library", "library");
+        var (effects, _) = await Person(server, admin, "Effects", "effects");
         (string Path, object Body, HttpClient Who)[] cases =
         [
             ("radio/paused", new { paused = true }, music), ("radio/volume", new { volume = 0.4 }, music), ("radio/station", new { id = "npo1" }, music),
             ("radio/eq", new { gains = new float[10] }, sound), ("radio/presets/Mine", new { gains = new float[10] }, sound),
             ("radio/plan", new { on = false }, plan), ("radio/slots", new { slots = Array.Empty<object>(), version = 1 }, plan),
+            ("library/playlists/mine", new { name = "Mine", color = "#ffffff", shuffle = true, tracks = Array.Empty<string>() }, library),
         ];
         foreach (var (path, body, who) in cases)
-            foreach (var c in new[] { music, sound, plan })
+            foreach (var c in new[] { music, sound, plan, library, effects })
                 Assert.Equal(c == who ? HttpStatusCode.OK : HttpStatusCode.Forbidden, await Put(c, path, body));
+        foreach (var c in new[] { music, sound, plan, library, effects })
+            Assert.Equal(c == effects ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await c.PostAsync("/api/effects/gong", null)).StatusCode);
     }
 
     [Fact]

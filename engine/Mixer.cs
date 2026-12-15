@@ -74,18 +74,22 @@ public sealed class Deck(Ring ring, bool live, int prebufferSamples)
 }
 
 /// <summary>
-/// One zone. Chain: source, equaliser, pause, limiter, meters, volume.
-/// Ducking and the intercom bus go between pause and limiter.
+/// One zone. Chain: source, equaliser, pause, ducking, sound effect, limiter, meters, volume.
+/// So an effect sounds while the music is paused, and the equaliser leaves it alone.
+/// The intercom bus goes next to the effect.
 /// Render runs on the audio thread: no allocations, no locks, no I/O.
 /// </summary>
 public sealed class Mixer
 {
     private const int PatienceFrames = 3 * Audio.FramesPerSecond;
+    private const float Ducked = 0.2f; // -14 dB
     private readonly Equaliser _equaliser = new();
     private readonly Limiter _limiter = new();
     private readonly float[] _scratch = new float[Audio.Frame];
     private Ramp _pause = new(0);
     private Ramp _volume = new(0);
+    private Ramp _duck = new(1);
+    private volatile Shot? _shot;
     private Deck? _current;
     private Deck? _previous;
     private int _waited;
@@ -102,6 +106,11 @@ public sealed class Mixer
 
     /// <summary>Changes to another source, or to silence. The old one plays until the new one has sound, for 3 s at most.</summary>
     public void Play(Deck? deck) => _wanted = deck;
+
+    /// <summary>The sound effect of this moment.</summary>
+    public Shot? Shot => _shot;
+    /// <summary>Plays an effect over the music. False while another one is still playing.</summary>
+    public bool Ring(Shot shot) => Interlocked.CompareExchange(ref _shot, shot, null) is null;
 
     public void Render(Span<float> frame)
     {
@@ -122,6 +131,10 @@ public sealed class Mixer
         _equaliser.Process(frame, mix.Eq);
         _pause.To(mix.Paused ? 0 : 1);
         _pause.Apply(frame);
+        var shot = _shot;
+        _duck.To(shot is null ? 1 : Ducked, shot is null ? Audio.Rate * 6 / 10 : Audio.Rate / 10);
+        _duck.Apply(frame);
+        if (shot is not null && !shot.AddTo(frame, _scratch)) _shot = null;
         _limiter.Process(frame);
         Measure(frame);
         // Squared, so the knob feels even over its whole range.

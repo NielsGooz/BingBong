@@ -5,6 +5,8 @@ import { flushSync } from "react-dom";
 import { Account, Activity, Setup, SignIn, Users } from "./account";
 import { Announce, Talk, Volume } from "./desk";
 import { Equaliser, Meters } from "./levels";
+import { Library } from "./library";
+import { Pads } from "./pads";
 import { Stations } from "./stations";
 import { Tuner } from "./tuner";
 import { Week } from "./week";
@@ -12,10 +14,11 @@ import { connect, engine, readSession, useEngine, useMay } from "@/lib/engine";
 
 const TABS = [
   ["sound", "Sound"],
+  ["effects", "Effects"],
   ["say", "Announce"],
   ["week", "Week"],
 ] as const;
-type Panel = "stations" | "signin" | "account" | "users" | "activity";
+type Panel = "stations" | "library" | "signin" | "account" | "users" | "activity";
 
 export function Console() {
   const setup = useEngine((s) => s.setup);
@@ -35,7 +38,11 @@ function Desk() {
   const music = useMay("music");
   const talk = useEngine((s) => s.talk);
   const lamp = useEngine((s) => s.stations.find((x) => x.id === s.stationId)?.color ?? "#ffb85c");
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("sound");
+  const effects = useMay("effects");
+  const library = useMay("library");
+  const pads = effects || library;
+  const [picked, setTab] = useState<(typeof TABS)[number][0]>("sound");
+  const tab = picked === "effects" && !pads ? "sound" : picked;
   const [panel, setPanel] = useState<Panel | null>(null);
   const close = () => setPanel(null);
   // On the root, so dialogs outside the rack get the colour too.
@@ -66,7 +73,7 @@ function Desk() {
       </header>
       <Tuner onStations={() => setPanel("stations")} />
       <nav className="tabs" aria-label="Panels">
-        {TABS.map(([id, name]) => (
+        {TABS.filter(([id]) => id !== "effects" || pads).map(([id, name]) => (
           <button key={id} aria-pressed={tab === id} onClick={() => go(id)}>
             {name}
           </button>
@@ -80,6 +87,7 @@ function Desk() {
       <div className="out" data-panel="sound">
         <Volume />
       </div>
+      {pads && <Pads onEdit={() => setPanel("library")} />}
       <div className="say" data-panel="say">
         <Announce />
       </div>
@@ -87,6 +95,7 @@ function Desk() {
         <Week />
       </div>
       {panel === "stations" && <Stations close={close} />}
+      {panel === "library" && <Library close={close} />}
       {panel === "signin" && <SignIn close={close} />}
       {panel === "account" && <Account close={close} go={setPanel} />}
       {panel === "users" && <Users close={close} />}

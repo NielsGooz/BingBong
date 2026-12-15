@@ -11,16 +11,22 @@ export const TONES = [
 
 export const api = (storageState?: string) => request.newContext({ baseURL: process.env.BASE_URL, ignoreHTTPSErrors: true, storageState });
 export const put = async (who: APIRequestContext, path: string, data: unknown) => (await who.put(`/api/${path}`, { data })).status();
-/** Everything back to a known start: tone A4, flat, plan off and empty. */
+/** Everything back to a known start: tone A4, flat, plan off and empty, no music or sounds of our own. */
 export async function reset(admin: APIRequestContext) {
   const ok = async (path: string, data: unknown) => {
     const r = await admin.put(`/api/${path}`, { data });
     expect(r.status(), `${path}: ${await r.text()}`).toBe(200);
     return r.json();
   };
+  const library = await (await admin.get("/api/library")).json();
+  for (const p of library.playlists) expect((await admin.delete(`/api/library/playlists/${p.id}`)).status()).toBe(200);
   const now = await ok("radio/plan", { on: false });
   await ok("radio/stations", { stations: TONES, version: now.radio.planVersion });
   await ok("radio/slots", { slots: [], version: now.radio.planVersion + 1 });
+  await ok("radio/alarms", { alarms: [], version: now.radio.planVersion + 2 });
+  for (const s of library.sounds.filter((x: { builtIn: boolean }) => !x.builtIn)) expect((await admin.delete(`/api/library/${s.id}`)).status()).toBe(200);
+  await ok("radio/paused", { paused: false });
+  await admin.delete("/api/effects");
   await ok("radio/eq", { gains: Array(10).fill(0) });
   await ok("radio/volume", { volume: 0.7 });
   await ok("radio/station", { id: "a4" });

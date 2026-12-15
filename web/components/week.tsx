@@ -1,5 +1,8 @@
 "use client";
+import { BellIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
+import { Alarms } from "./alarms";
+import { DayPicker } from "./days";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -12,8 +15,9 @@ const snap = (m: number) => Math.round(m / STEP) * STEP;
 const limit = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export function Week() {
-  const { slots, stations, planOn } = useEngine((s) => s);
+  const { slots, stations, planOn, alarms, library } = useEngine((s) => s);
   const may = useMay("plan");
+  const [bell, setBell] = useState<{ id: string | null } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -109,6 +113,9 @@ export function Week() {
             <button className="key" disabled={!stations.length} onClick={() => setEdit({ slot: firstFree(), isNew: true })}>
               Add block
             </button>
+            <button className="key" onClick={() => setBell({ id: null })}>
+              Alarms
+            </button>
           </>
         )}
       </header>
@@ -152,25 +159,34 @@ export function Week() {
                 </button>
               );
             })}
+            {alarms
+              .filter((a) => a.on)
+              .flatMap((a) => a.days.map((day) => ({ ...a, day })))
+              .map((a) => {
+                const what = `${DAYS[a.day]} ${hhmm(a.minute)}, ${library?.sounds.find((x) => x.id === a.effectId)?.title ?? "alarm"}`;
+                return (
+                  <button
+                    key={a.id + a.day}
+                    className="bell"
+                    disabled={!may}
+                    title={what}
+                    aria-label={what}
+                    style={{ "--d": a.day, "--s": a.minute / DAY_END } as CSSProperties}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setBell({ id: a.id })}
+                  >
+                    <BellIcon aria-hidden />
+                  </button>
+                );
+              })}
             {now && <div className="now" style={{ "--d": now.day, "--s": now.minute / DAY_END } as CSSProperties} aria-hidden />}
           </div>
         </div>
       </div>
       {edit && <BlockDialog key={edit.slot.id} edit={edit} close={() => setEdit(null)} />}
+      {bell && <Alarms first={bell.id} close={() => setBell(null)} />}
       {copy !== null && <CopyDialog from={copy} close={() => setCopy(null)} />}
     </section>
-  );
-}
-
-function DayPicker({ value, onChange, locked }: { value: number[]; onChange: (d: number[]) => void; locked?: number }) {
-  return (
-    <div className="days" role="group" aria-label="Days">
-      {DAYS.map((d, i) => (
-        <button key={d} type="button" className="key" aria-label={d} disabled={i === locked} aria-pressed={value.includes(i)} onClick={() => onChange(value.includes(i) ? value.filter((x) => x !== i) : [...value, i])}>
-          {d.slice(0, 2)}
-        </button>
-      ))}
-    </div>
   );
 }
 

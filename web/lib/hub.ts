@@ -1,11 +1,11 @@
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { live } from "./live";
-import type { Slot } from "./schedule";
+import type { Alarm, Slot } from "./schedule";
 import type { Station } from "./stations";
 
 export type Signal = "off" | "connecting" | "on" | "lost";
 /** What the engine reports about itself, once a second and on every change. Null means unreachable. */
-export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean };
+export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean; effect: string | null };
 /** What plays now, as far as the station tells. A programme has the broadcaster as artist. */
 export type Track = { stationId: string; title: string; artist: string | null; cover: string | null };
 export type Preset = { name: string; gains: number[] };
@@ -19,6 +19,7 @@ export type Radio = {
   planOn: boolean;
   picked: string | null;
   planVersion: number;
+  alarms: Alarm[];
 };
 /** The shared state and the station that should sound now. A higher revision is newer. */
 export type RadioView = { radio: Radio; stationId: string | null; revision: number };
@@ -29,6 +30,8 @@ type On = {
   track?: (t: Track | null) => void;
   /** Accounts or permissions changed. */
   session?: () => void;
+  /** Files or playlists changed. */
+  library?: () => void;
   online?: (yes: boolean) => void;
 };
 
@@ -53,6 +56,7 @@ export function follow(on: On) {
   hub.on("radio", (v: RadioView) => on.radio?.(v));
   hub.on("track", (t: Track | null) => on.track?.(t));
   hub.on("session", () => on.session?.());
+  hub.on("library", () => on.library?.());
   hub.onreconnecting(() => {
     on.online?.(false);
     state(null);
