@@ -5,6 +5,8 @@ using BingBong.Engine;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders().AddJsonConsole();
+// Event streams never end by themselves, so a restart must not wait for them.
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 
 var source = builder.Configuration["SOURCE"] is { Length: > 0 } s ? s : throw new InvalidOperationException("Set SOURCE to a file or a stream URL.");
 var target = builder.Configuration["TARGET"] ?? "rtsp://mediamtx:8554/live/everywhere";

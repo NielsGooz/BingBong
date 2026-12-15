@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.SignalR;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders().AddJsonConsole();
+// Event streams never end by themselves, so a restart must not wait for them.
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Latest>();
 builder.Services.AddHttpClient("engine", c =>

@@ -105,7 +105,9 @@ test("pause is heard within 500 ms, and resume brings the sound back", async () 
 
 test("the sound plays on while the API restarts", async () => {
   await page.evaluate(() => void ((window as unknown as { longest: number }).longest = 0));
+  const began = Date.now();
   compose("restart", "api");
+  console.log(`MEASURED API restart: ${Date.now() - began} ms`);
   await page.waitForTimeout(3000);
   expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(100);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("On air", { timeout: 15_000 });

@@ -3,6 +3,7 @@ name: bingbong
 services:
   engine:
     build: { context: ., dockerfile: engine/Dockerfile }
+    stop_grace_period: 4s
     environment:
       SOURCE: ${SOURCE:-https://icecast.omroep.nl/radio2-bb-mp3}
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -27,6 +28,7 @@ services:
 
   api:
     build: { context: ., dockerfile: api/Dockerfile }
+    stop_grace_period: 4s
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
     healthcheck: { test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health"], interval: 10s, timeout: 3s, retries: 3, start_period: 20s, start_interval: 1s }

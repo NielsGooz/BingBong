@@ -4,10 +4,10 @@ Self-hosted radio for the whole company, with a week plan, a live equaliser and 
 
 ![The BingBong console playing a Dutch radio station](docs/console.png)
 
-Everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, or hold the red button and make an announcement.
+The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, or hold the red button and make an announcement.
 
 > [!IMPORTANT]
-> BingBong is in early development. The console runs as a preview in your own browser. The shared server is written, but has not passed its full test run yet. See [Status](#status).
+> BingBong is in early development. The shared server plays one station on every device. The console is still a preview in your own browser and does not control the server yet. See [Status](#status).
 
 ## Features
 
@@ -42,8 +42,8 @@ Everyone on the network hears the same sound. The speaker in the canteen plays i
 | Part | State |
 |---|---|
 | Console | Works as a preview. Sound and settings stay in the browser that opened it. |
-| Audio engine | Written. Its sound tests pass. |
-| Server in Docker and speaker page | Written. The full end-to-end test has not run yet. |
+| Audio engine | Works. Plays one source without gaps in tests of a few minutes. A 24-hour test is still to come. |
+| Server in Docker and speaker page | Works. A change in the engine is heard in the browser in about 0.2 s. |
 | Accounts and permissions | Planned. Do not expose the server to people you do not trust. |
 
 ## Try the console
@@ -63,7 +63,7 @@ The week plan is on at first, with an example plan for weekdays from 08:00 to 18
 
 ## Run the server
 
-This part is still being tested. You need Docker with Compose and about 10 GB of free disk space. The server runs on Linux, or on Windows with Docker Desktop.
+You need Docker with Compose and about 10 GB of free disk space. The server runs on Linux, or on Windows with Docker Desktop.
 
 1. Copy `.env.example` to `.env` and set `LAN_IP` to the network address of the computer.
 2. Start it:
@@ -75,6 +75,14 @@ This part is still being tested. You need Docker with Compose and about 10 GB of
 3. Open `https://<address>/speaker` on the computer that has the speaker.
 
 In this phase the server plays one source, which you set with `SOURCE` in `.env`.
+
+![The speaker page with live VU meters](docs/speaker.png)
+
+Browsers wait for a click before they play sound. To start the speaker by itself on Windows, use Edge with this command:
+
+```powershell
+start msedge "--kiosk https://<address>/speaker --edge-kiosk-type=fullscreen --autoplay-policy=no-user-gesture-required"
+```
 
 **HTTPS.** Browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
