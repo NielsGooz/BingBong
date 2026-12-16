@@ -24,9 +24,10 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 - `api/` owns accounts, stations, week plan and the activity log. It is the only client of the engine, and sends the full set of orders each time. The engine stores the last set and plays on without the API.
 - `engine/Library.cs` inspects uploads and plays playlists, `engine/Effects.cs` holds the built-in sounds. The volume `library` is shared: the API writes, the engine only reads.
 - `api/Library.cs` keeps files and playlists, `api/Ringer.cs` plays effects and rings alarms. A playlist is a `Station` with the address `playlist:`.
+- Intercom: page -> WebSocket `/api/talk` -> `api/Talker.cs` (permission, one at a time, limits) -> `POST /talk` -> `engine/Voice.cs` (chime, effect chain, squelch).
 - `api/NowPlaying.cs` reads the track text and looks up covers. Pages never load pictures from outside.
 - `web/` is a static Next.js export, served by nginx with TLS.
-- `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` is a preview: talking and announcing are heard in that browser only.
+- `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` sends the microphone. Announcing in that file is a preview, heard in that browser only.
 - `/speaker` plays the stream. Listening needs no account and works over plain HTTP.
 
 ## Engine rules
@@ -46,6 +47,6 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 - Effects and alarms sound over everything, also during a pause and with the plan off. One at a time, with a waiting time per person.
 - ffmpeg opens uploads with a whitelist of protocols and formats. Never open an uploaded file without it.
 - The server checks permissions on every command. The console only hides what is not allowed. A test finds commands without a check.
-- The SignalR hub is for listening only. Commands are HTTP requests.
+- The SignalR hub is for listening only. Commands are HTTP requests. Only the microphone is a WebSocket, with the same permission check and a check of `Origin`.
 - Never say sound works because code compiles. Measure it.
 - Do not weaken a check to make it pass.

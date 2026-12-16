@@ -332,18 +332,6 @@ test("a dead station says so, and the next one plays", async ({ page }) => {
   await expect.poll(() => pitch(page), { timeout: 10_000 }).toBeGreaterThan(870);
 });
 
-test("hold to talk: records while held, plays it here, then returns to idle", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByText("preview, only you hear it")).toBeVisible();
-  await page.locator("h1").click();
-  await page.keyboard.down("Space");
-  await expect(page.locator(".talk")).toHaveAttribute("data-talk", "recording");
-  await page.waitForTimeout(900);
-  await page.keyboard.up("Space");
-  await expect(page.locator(".talk")).toHaveAttribute("data-talk", "sending");
-  await expect(page.locator(".talk")).toHaveAttribute("data-talk", "idle", { timeout: 15_000 });
-});
-
 test("meters show the engine's sound without listening, and do not re-render React", async ({ page }) => {
   await page.goto("/");
   const needle = () => page.evaluate(() => Number(/rotate\((-?[\d.]+)/.exec(document.querySelector<SVGGElement>(".vu-hand:last-of-type")!.style.transform)?.[1] ?? -47));

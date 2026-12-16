@@ -21,7 +21,9 @@ public enum Permission
     Effects = 32,
     /// <summary>The volume for everyone, and nothing else.</summary>
     Volume = 64,
-    All = Music | Sound | Plan | Users | Library | Effects | Volume,
+    /// <summary>Talk to everyone over the intercom.</summary>
+    Intercom = 128,
+    All = Music | Sound | Plan | Users | Library | Effects | Volume | Intercom,
 }
 
 public sealed class User

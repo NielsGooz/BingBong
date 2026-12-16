@@ -5,7 +5,7 @@ import type { Station } from "./stations";
 
 export type Signal = "off" | "connecting" | "on" | "lost";
 /** What the engine reports about itself, once a second and on every change. Null means unreachable. */
-export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean; effect: string | null };
+export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean; effect: string | null; talker: string | null };
 /** What plays now, as far as the station tells. A programme has the broadcaster as artist. */
 export type Track = { stationId: string; title: string; artist: string | null; cover: string | null };
 export type Preset = { name: string; gains: number[] };

@@ -29,7 +29,7 @@ export function Speaker() {
   const on = playing && link === "on" && engine?.signal === "on" && !engine.paused;
   const blocked = link === "on" && !playing;
   const station = view?.radio.stations.find((x) => x.id === view.stationId);
-  const track = on ? playingNow({ engine, track: heard, stationId: view?.stationId ?? null }) : null;
+  const track = on && !engine.talker ? playingNow({ engine, track: heard, stationId: view?.stationId ?? null }) : null;
   const logo = on ? logoOf(station) : null;
   const picture = track?.cover ?? logo;
   const name = station?.name ?? "BingBong";
@@ -38,6 +38,7 @@ export function Speaker() {
     link !== "on" ? ["No connection", "Trying again by itself."]
     : blocked ? ["Ready", "This browser waits for a click before it plays sound."]
     : !engine ? ["Playing", "The control server does not answer. The sound goes on."]
+    : engine.talker ? ["Attention please", `${engine.talker} is talking.`]
     : engine.paused ? ["Paused", "Someone paused the music for everyone."]
     : engine.signal === "off" ? ["Silence", "Nothing is planned or chosen for this moment. Leave this page open."]
     : engine.signal === "connecting" ? ["Tuning in", "The station is connecting."]

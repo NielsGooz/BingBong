@@ -18,6 +18,8 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
     public ConcurrentQueue<string> Asked { get; } = new();
     /// <summary>The sound effects that the engine was asked to play.</summary>
     public ConcurrentQueue<string> Rung { get; } = new();
+    /// <summary>The messages that came in over the intercom.</summary>
+    public ConcurrentQueue<(string Query, byte[] Sound)> Heard { get; } = new();
     public volatile bool Busy;
     public static readonly byte[] Png = [0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 1, 2, 3, 4];
 
@@ -69,6 +71,10 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
                 case "/play":
                     if (server.Busy) return new(HttpStatusCode.Conflict);
                     server.Rung.Enqueue(await Id());
+                    return new(HttpStatusCode.OK);
+                case "/talk":
+                    if (server.Busy) return new(HttpStatusCode.Conflict);
+                    server.Heard.Enqueue((request.RequestUri.Query, await request.Content!.ReadAsByteArrayAsync(stop)));
                     return new(HttpStatusCode.OK);
                 case "/inspect":
                     var says = (await File.ReadAllTextAsync(Path.Combine(library, await Id()), stop)).Split(' ');
@@ -148,7 +154,7 @@ public sealed partial class ApiTests : IDisposable
         var commands = server.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => !open.Contains("/" + e.RoutePattern.RawText!.Trim('/')))
             .Select(e => (Path: "/" + e.RoutePattern.RawText!.Trim('/').Replace("{id:int}", "1").Replace("{name}", "x").Replace("{id}", "npo1"), Method: e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods[0]))
-            .Select(e => (Path: (e.Method, e.Path) == ("POST", "/api/library") ? "/api/library?name=x&effect=true" : e.Path, e.Method))
+            .Select(e => (Path: (e.Method, e.Path) == ("POST", "/api/library") ? "/api/library?name=x&effect=true" : e.Path == "/api/talk" ? "/api/talk?rate=48000&shittiness=50" : e.Path, e.Method))
             .Where(e => e.Path.StartsWith("/api")).ToArray();
         Assert.True(commands.Length >= 15, $"only {commands.Length} commands found");
         foreach (var (path, method) in commands)

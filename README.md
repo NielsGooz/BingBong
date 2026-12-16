@@ -9,7 +9,7 @@ Self-hosted radio for the whole company, with a week plan, a live equaliser and 
 The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, ring the break bell, or hold the red button and make an announcement.
 
 > [!IMPORTANT]
-> BingBong is in early development. Radio, own music, sound effects, week plan, equaliser and accounts are shared by everyone. The intercom and announcements are still a preview that only you hear. See [Status](#status).
+> BingBong is in early development. Radio, own music, sound effects, week plan, equaliser, intercom and accounts are shared by everyone. Typed announcements are still a preview that only you hear. See [Status](#status).
 
 ## Features
 
@@ -19,6 +19,8 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 - Your own music in playlists, for example for the company party. A playlist works like a station: pick it by hand or plan it.
 - Sound effects on big keys: break bell, gong, alarm, or sounds you upload. The music gets softer while they play.
 - Alarms at a fixed time, such as the break bell every workday at 10:00. They ring even while the music is paused.
+- An intercom: hold the red button and talk to everyone, after a bing-bong chime. The music goes down and every screen shows who talks.
+- A "Shittiness" slider for it, from office lobby (0) to train station in a storm (100).
 - A 10-band equaliser with shared presets, volume and pause.
 - Accounts made in the app, with permissions per feature and an activity log. Listening needs no account.
 - VU meters with real needle behaviour, driven by the sound engine.
@@ -26,13 +28,11 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 
 **Preview, only you hear it**
 
-- Hold to talk, with a bing-bong chime and a full intercom effect.
-- A "Shittiness" slider, from office lobby (0) to train station in a storm (100).
 - Spoken announcements from typed text.
 
 **Planned**
 
-- The intercom and announcements on the shared speaker.
+- Spoken announcements on the shared speaker.
 - A status page that proves the sound really plays.
 
 [PLAN.md](PLAN.md) has the phases and the decisions behind them.
@@ -51,7 +51,8 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 | Sound effects and alarms | Work. An effect is heard in about 0.2 s. |
 | Week plan | Works. The server follows it, also when no console is open. |
 | Accounts, permissions, activity log | Works. The server checks every command. |
-| Intercom and announcements | Preview in your own browser. |
+| Intercom | Works. The chime is heard about 0.4 s after you press, and your words follow right after it. |
+| Typed announcements | Preview in your own browser. |
 | Long runs | The engine corrects for stations with a slightly different clock. A 24-hour test is still to come. |
 
 ## Run the server

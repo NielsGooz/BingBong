@@ -27,6 +27,7 @@ builder.Services.AddHttpClient("engine", c =>
 builder.Services.AddHttpClient("covers");
 builder.Services.AddSingleton<Covers>().AddSingleton<NowPlaying>().AddHostedService(s => s.GetRequiredService<NowPlaying>());
 builder.Services.AddHostedService<EngineRelay>().AddHostedService<EngineOrders>().AddHostedService<Broadcast>();
+builder.Services.AddSingleton<Talker>();
 builder.Services.AddSingleton<Ringer>().AddHostedService(s => s.GetRequiredService<Ringer>());
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -76,6 +77,7 @@ app.Use(async (http, next) =>
     }
 });
 app.UseAuthentication();
+app.UseWebSockets();
 
 var api = app.MapGroup("/api");
 api.MapGet("/health", (Latest latest) => latest.Engine is { } e ? Results.Ok(e) : Results.Json(new { engine = "unreachable" }, statusCode: 503));
@@ -186,6 +188,8 @@ api.MapPost("/stations/test", async (TestBody b, IHttpClientFactory http, Cancel
 var effects = api.MapGroup("/effects").AddEndpointFilter(Needs(Permission.Effects));
 effects.MapPost("/{id}", (string id, HttpContext http, Ringer ringer) => ringer.Play(Me(http)!, id));
 effects.MapDelete("/", (Ringer ringer) => ringer.Stop());
+
+api.MapGet("/talk", (int rate, int shittiness, HttpContext http, Talker talker) => talker.Talk(http, Me(http)!, rate, shittiness)).AddEndpointFilter(Needs(Permission.Intercom));
 
 api.MapGet("/library", (Library library) => library.View).AddEndpointFilter(Needs(Permission.None));
 var files = api.MapGroup("/library").AddEndpointFilter(Needs(Permission.Library)).AddEndpointFilter(AnswerWithLibrary);

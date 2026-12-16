@@ -42,8 +42,8 @@ export function playStream(on: (link: Link, playing: boolean) => void) {
   );
   return {
     start,
-    /** Softer on this device only. */
-    duck: (down: boolean) => void (el.volume = down ? 0.12 : 1),
+    /** On this device only. */
+    mute: (yes: boolean) => void (el.muted = yes),
     stop() {
       stopListening();
       meter.read = () => {};

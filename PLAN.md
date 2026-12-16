@@ -35,7 +35,7 @@ Listening and looking are open to everyone on the company network. Everything th
 
 - A user manager creates accounts. Nobody can register themselves.
 - The server checks every command. Hiding a button is not the protection.
-- The microphone stream is checked as well, at the moment MediaMTX accepts it.
+- The microphone is checked as well, at the moment its connection opens.
 - Taking a permission away or blocking a user works at once, also on open pages.
 - The activity log records who did what and when. Intercom recordings are not kept.
 - Intercom, effects and announcements have a maximum length and a waiting time per user, so one person cannot flood the speaker.
@@ -59,8 +59,8 @@ Each phase ends with passing checks in `verify.sh` and a commit.
    - A playlist works like a station: pick it by hand with the plan off, or put it in a plan block.
    - Done on 2026-12-15.
 5. **Proof.** Status page, canary, test signal, kiosk view, OpenTelemetry.
-6. **Announcements and intercom sound.** Piper and the FX chain. **STOP: WAV files at 0, 50 and 100.**
-7. **Live push-to-talk.**
+6. **Intercom.** Live push-to-talk through the FX chain. WAV files at 0, 50 and 100. Done on 2026-12-16.
+7. **Announcements.** Piper, through the same FX chain.
 8. **More zones, MP3 stream, 24-hour soak.**
 
 ## Now playing: what is known
@@ -90,6 +90,25 @@ Measured on 2026-12-15 by reading the streams:
 - An alarm whose minute passed while the server was off is not made up for later.
 - "Next song" is allowed while the plan is on: the playlist stays what was planned.
 - Not made: changing the order of songs, changing a title, covers from inside the file, and reading a folder on the server.
+
+## Intercom: what was decided
+
+- The microphone goes over a WebSocket to the API and from there to the engine, not over WHIP to MediaMTX as first planned.
+  So it passes the same permission check as every command, nothing can publish to MediaMTX from outside, and there is no extra ffmpeg to start.
+- The channel opens after the button is held for 0.2 s, because a shorter press is a mistake. What was said in that time is kept.
+- Speech is played 1.25 s after the chime starts, so a message is always heard a little later than it was spoken.
+- The sound of the talker's own device is muted until the message is over.
+- One talker at a time. A message is one minute at most, and the same person waits 5 s after it.
+- A person goes before a sound effect. An effect or alarm that plays is stopped, an alarm that comes up during a message rings after it.
+- The slider belongs to the talker and goes along with each message.
+- A gate closes 14 dB below the voice. Without it a speaker in the same room makes the message go round.
+  Measured: it stays away while the speaker is at least 12 dB softer than the voice at the microphone. From about 7 dB it goes round
+  until the talker lets go. So do not talk right beside the speaker. If that is needed, play the message only after the button is released.
+- Every screen shows the account name of who talks, also `/speaker`, which needs no account.
+- User managers got the new permission. They decide who else may talk.
+
+Measured on 2026-12-16 with test browsers and the server on one PC: from pressing the button to the chime on another device
+429 ms as median, 507 ms at worst. That includes the 0.2 s of holding.
 
 ## Images: what was decided
 

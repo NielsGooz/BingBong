@@ -9,7 +9,7 @@ import type { Station } from "./stations";
 import type { Link } from "./whep";
 
 export type { Library, Sound } from "./library";
-export const PERMISSIONS = { music: "Music", volume: "Volume", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", users: "Users" } as const;
+export const PERMISSIONS = { music: "Music", volume: "Volume", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", intercom: "Intercom", users: "Users" } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type User = { id: number; name: string; permissions: Permission[]; blocked: boolean };
 export type Talk = "idle" | "asking" | "recording" | "sending";
@@ -30,9 +30,11 @@ export type State = Radio & {
   link: Link;
   playing: boolean;
   notice: string | null;
-  // The intercom is a preview on this device. See intercom.ts.
+  /** How the intercom sounds for your next message. */
   shittiness: number;
+  /** What you do with the intercom. `engine.talker` tells who is on the air. */
   talk: Talk;
+  /** Announcements, a preview on this device. */
   queue: { id: string; text: string; lang: string }[];
 };
 
@@ -55,7 +57,7 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 export const useEngine = <T>(pick: (s: State) => T): T => useSyncExternalStore(subscribe, () => pick(state), () => pick(initial));
-const may = (s: State, p: Permission) => s.online && !!s.me?.permissions.includes(p);
+export const may = (s: State, p: Permission) => s.online && !!s.me?.permissions.includes(p);
 /** For showing a control as usable. The server decides again on every command. */
 export const useMay = (p: Permission) => useEngine((s) => may(s, p));
 
@@ -167,7 +169,7 @@ const forget = (patch: Partial<Radio>) => (own = Object.fromEntries(Object.entri
 // ---------------------------------------------------------------- sound on this device
 
 let player: Player | null = null;
-export const duck = (down: boolean) => player?.duck(down);
+export const mute = (yes: boolean) => player?.mute(yes);
 
 export const engine = {
   listen() {

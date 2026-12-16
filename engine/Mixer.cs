@@ -74,9 +74,8 @@ public sealed class Deck(Ring ring, bool live, int prebufferSamples)
 }
 
 /// <summary>
-/// One zone. Chain: source, equaliser, pause, ducking, sound effect, limiter, meters, volume.
-/// So an effect sounds while the music is paused, and the equaliser leaves it alone.
-/// The intercom bus goes next to the effect.
+/// One zone. Chain: source, equaliser, pause, ducking, sound effect or intercom, limiter, meters, volume.
+/// So both sound while the music is paused, and the equaliser leaves them alone.
 /// Render runs on the audio thread: no allocations, no locks, no I/O.
 /// </summary>
 public sealed class Mixer
@@ -90,6 +89,7 @@ public sealed class Mixer
     private Ramp _volume = new(0);
     private Ramp _duck = new(1);
     private volatile Shot? _shot;
+    private volatile Voice? _voice;
     private Deck? _current;
     private Deck? _previous;
     private int _waited;
@@ -109,8 +109,18 @@ public sealed class Mixer
 
     /// <summary>The sound effect of this moment.</summary>
     public Shot? Shot => _shot;
-    /// <summary>Plays an effect over the music. False while another one is still playing.</summary>
-    public bool Ring(Shot shot) => Interlocked.CompareExchange(ref _shot, shot, null) is null;
+    /// <summary>Plays an effect over the music. False while another one is still playing, or someone talks.</summary>
+    public bool Ring(Shot shot) => _voice is null && Interlocked.CompareExchange(ref _shot, shot, null) is null;
+
+    /// <summary>The message that is on the air.</summary>
+    public Voice? Voice => _voice;
+    /// <summary>Opens the intercom. False while someone else talks. A person goes before a sound effect.</summary>
+    public bool Open(Voice voice)
+    {
+        if (Interlocked.CompareExchange(ref _voice, voice, null) is not null) return false;
+        _shot?.Stop();
+        return true;
+    }
 
     public void Render(Span<float> frame)
     {
@@ -132,9 +142,12 @@ public sealed class Mixer
         _pause.To(mix.Paused ? 0 : 1);
         _pause.Apply(frame);
         var shot = _shot;
-        _duck.To(shot is null ? 1 : Ducked, shot is null ? Audio.Rate * 6 / 10 : Audio.Rate / 10);
+        var voice = _voice;
+        var alone = shot is null && voice is null;
+        _duck.To(alone ? 1 : Ducked, alone ? Audio.Rate * 6 / 10 : Audio.Rate / 10);
         _duck.Apply(frame);
         if (shot is not null && !shot.AddTo(frame, _scratch)) _shot = null;
+        if (voice is not null && !voice.AddTo(frame)) _voice = null;
         _limiter.Process(frame);
         Measure(frame);
         // Squared, so the knob feels even over its whole range.

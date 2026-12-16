@@ -182,6 +182,7 @@ public class AudioTests
             mixer.Mix = new(i % 20 == 0, i / 80f, [.. Flat.Select((_, b) => (float)((i + b) % 12))]);
             if (i % 10 == 0) mixer.Ring(new Shot("x", Sine(300, 0.5f, 20)));
             if (i % 40 == 5) mixer.Shot?.Stop();
+            if (i == 12) VoiceTests.Say(mixer, 0.5f, VoiceTests.Tone(900, 0.3, 0.5));
             await Task.Delay(50);
         }
         var expected = clock.Elapsed.TotalSeconds * Audio.FramesPerSecond;

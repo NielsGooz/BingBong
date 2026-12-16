@@ -6,10 +6,10 @@ import { intercom } from "@/lib/intercom";
 import { live, onFrame } from "@/lib/live";
 
 const TALK: Record<TalkState, [string, string]> = {
-  idle: ["Hold to talk", "preview, only you hear it"],
+  idle: ["Hold to talk", "everyone hears you"],
   asking: ["Allow the mic", "your browser is asking"],
-  recording: ["Speak now", "let go to send"],
-  sending: ["Busy", "message is playing"],
+  recording: ["Speak now", "let go when you are done"],
+  sending: ["Busy", "your message is playing"],
 };
 
 const typing = (t: EventTarget | null) =>
@@ -17,6 +17,12 @@ const typing = (t: EventTarget | null) =>
 
 export function Talk() {
   const talk = useEngine((s) => s.talk);
+  const may = useMay("intercom");
+  const me = useEngine((s) => s.me?.name);
+  const talker = useEngine((s) => s.engine?.talker);
+  const other = talker && talker !== me ? talker : null;
+  const off = talk === "idle" && (!may || !!other);
+  const [big, small] = !off ? TALK[talk] : other ? ["Busy", `${other} is talking`] : ["Intercom", me ? "your account may not talk" : "needs an account"];
   const notice = useEngine((s) => s.notice);
   const ref = useRef<HTMLButtonElement>(null);
 
@@ -47,10 +53,10 @@ export function Talk() {
   }, []);
 
   return (
-    <div className="talk" data-talk={talk}>
+    <div className="talk" data-talk={off ? "off" : talk}>
       <button
         ref={ref}
-        aria-disabled={talk === "sending"}
+        aria-disabled={off || talk === "sending"}
         onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
           if (e.button) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -63,8 +69,8 @@ export function Talk() {
       >
         <span className="dome" aria-hidden />
         <span className="talk-text">
-          <b>{TALK[talk][0]}</b>
-          <small>{TALK[talk][1]}</small>
+          <b>{big}</b>
+          <small>{small}</small>
         </span>
       </button>
       {notice && (
@@ -148,7 +154,7 @@ export function Announce() {
   return (
     <div className="announce">
       <p>
-        <b>Preview.</b> Only this device plays announcements for now.
+        <b>Preview.</b> Only this device plays announcements for now. The slider is real: it sets the sound of hold to talk.
       </p>
       <svg width="0" height="0" aria-hidden className="absolute">
         <filter id="rough" x="-5%" y="-30%" width="110%" height="160%">

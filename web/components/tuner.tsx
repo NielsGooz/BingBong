@@ -12,7 +12,9 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2),
 
 export function Tuner({ onStations }: { onStations: () => void }) {
   const s = useEngine((x) => x);
-  const { stations, stationId, paused, planOn, talk } = s;
+  const { stations, stationId, paused, planOn } = s;
+  const talker = s.engine?.talker;
+  const talk = s.talk === "idle" && talker ? "sending" : s.talk;
   const signal = s.engine?.signal ?? "off";
   const power = signal === "on" && !paused;
   const music = useMay("music");
@@ -101,8 +103,8 @@ export function Tuner({ onStations }: { onStations: () => void }) {
   const plan = now && planText(s, now);
   const inPlan = plan && typeof plan !== "string";
   const status =
-    talk === "recording" ? "Let go of the button to send."
-    : talk === "sending" ? "The music comes back by itself."
+    talk === "recording" ? "Everyone hears you, right after the chime."
+    : talk === "sending" ? (talker && talker !== s.me?.name ? `${talker} is talking.` : "The music comes back by itself.")
     : !s.online ? "Connecting to the radio…"
     : !s.engine ? "The sound engine does not answer. Trying again."
     : s.listening && s.link === "lost" ? "This device lost the sound. Trying again."

@@ -46,7 +46,7 @@ function Desk() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const close = () => setPanel(null);
   // On the root, so dialogs outside the rack get the colour too.
-  const onAir = talk === "recording" || talk === "sending";
+  const onAir = useEngine((s) => talk === "recording" || talk === "sending" || !!s.engine?.talker);
   const light = onAir ? "#ff4a36" : sounding ? lamp : "#ffb85c";
   useEffect(() => document.documentElement.style.setProperty("--lamp", light), [light]);
   const go = (t: typeof tab) => {

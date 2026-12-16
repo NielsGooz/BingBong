@@ -12,6 +12,7 @@ const EXPLAIN: Record<Permission, string> = {
   plan: "Week plan, alarms and the list of stations",
   library: "Upload and delete music and sounds, make playlists",
   effects: "Play a sound effect that everyone hears",
+  intercom: "Hold to talk, to everyone",
   users: "Accounts, permissions and the activity log",
 };
 const ALL = Object.keys(PERMISSIONS) as Permission[];
