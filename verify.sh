@@ -16,7 +16,7 @@ step "API: accounts, permissions, week plan, library and alarms"
 dotnet test api.tests --nologo -v q
 
 step "Web: types, lint, logic tests"
-(cd web && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm lint && pnpm test)
+(cd web && pnpm install --frozen-lockfile && pnpm exec next typegen && pnpm exec tsc --noEmit && pnpm lint && pnpm test)
 
 step "Containers: build and start"
 free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
