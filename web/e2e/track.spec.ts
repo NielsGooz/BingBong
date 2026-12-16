@@ -51,7 +51,7 @@ test("title, artist and cover are shown, and change together with the sound", as
   expect(await bottom(".readout > p")).toBeLessThan(dial);
   expect(await bottom(".readout > .artwork")).toBeLessThan(dial);
   // Every browser on an iPhone is Safari inside, and that lays out pictures differently.
-  const safari = await webkit.launch();
+  const safari = await webkit.launch({ args: [] }); // Without the options for Edge.
   const iphone = await safari.newPage({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, storageState: ADMIN });
   await iphone.goto(process.env.BASE_URL!);
   const cover = iphone.locator(".readout > .artwork:not([data-logo=true])");

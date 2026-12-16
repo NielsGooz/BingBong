@@ -358,15 +358,15 @@ test("meters show the engine's sound without listening, and do not re-render Rea
   expect(structural).toBe(0);
 });
 
-test("phone: no sideways scroll, talk button in reach", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true, storageState: ADMIN });
+for (const width of [375, 320]) test(`phone of ${width} wide: no sideways scroll, talk button in reach`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 667 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true, storageState: ADMIN });
   const page = await ctx.newPage();
   await page.goto(process.env.BASE_URL!);
   await expect(page.getByRole("button", { name: "Admin" })).toBeVisible();
   for (const tab of ["Announce", "Week", "Sound"]) {
     await page.locator(".tabs").getByRole("button", { name: tab }).tap();
     await page.waitForTimeout(300);
-    expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])).toEqual([375, 375]);
+    expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])).toEqual([width, width]);
     const b = (await page.locator(".talk > button").boundingBox())!;
     expect(b.y + b.height).toBeLessThanOrEqual(667);
     expect(b.height).toBeGreaterThan(70);

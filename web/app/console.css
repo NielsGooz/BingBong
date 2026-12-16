@@ -1179,6 +1179,8 @@ body {
   .power { padding: 0 12px; gap: 8px; }
   /* Icons only. The names stay for screen readers. */
   .pause, .who { position: relative; padding: 0 12px; span { position: absolute; inset: 0; max-width: none; opacity: 0; } }
+  @media (width < 400px) { .top { gap: 8px; } .badge { font-size: 18px; } }
+  @media (width < 370px) { .power { position: relative; span { position: absolute; inset: 0; opacity: 0; } } }
   .glass { height: 300px; }
   .readout {
     right: 18px;
