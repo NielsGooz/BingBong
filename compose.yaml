@@ -2,7 +2,7 @@ name: bingbong
 
 services:
   engine:
-    image: ghcr.io/nielsgooz/bingbong-engine:${BINGBONG_VERSION:-latest}
+    image: ${BINGBONG_IMAGES:-ghcr.io/nielsgooz}/bingbong-engine:${BINGBONG_VERSION:-latest}
     stop_grace_period: 4s
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: ghcr.io/nielsgooz/bingbong-api:${BINGBONG_VERSION:-latest}
+    image: ${BINGBONG_IMAGES:-ghcr.io/nielsgooz}/bingbong-api:${BINGBONG_VERSION:-latest}
     stop_grace_period: 4s
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -41,7 +41,7 @@ services:
 
   # The voices of the announcements. No way out and no way in, except for the API.
   tts:
-    image: ghcr.io/nielsgooz/bingbong-tts:${BINGBONG_VERSION:-latest}
+    image: ${BINGBONG_IMAGES:-ghcr.io/nielsgooz}/bingbong-tts:${BINGBONG_VERSION:-latest}
     networks: [speech]
     read_only: true
     cap_drop: [ALL]
@@ -51,7 +51,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: ghcr.io/nielsgooz/bingbong-web:${BINGBONG_VERSION:-latest}
+    image: ${BINGBONG_IMAGES:-ghcr.io/nielsgooz}/bingbong-web:${BINGBONG_VERSION:-latest}
     environment:
       LAN_IP: ${LAN_IP}
       SITE_HOST: ${SITE_HOST:-}

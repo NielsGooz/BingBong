@@ -84,6 +84,15 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **With Portainer.** Choose **Stacks**, **Add stack**, and name it `bingbong`. Paste [`compose.yaml`](compose.yaml) in the web editor. Under **Environment variables** add `LAN_IP` with the address of the server, and click **Deploy the stack**. Other settings from [`.env.example`](.env.example) go in the same place. You do not make a `.env` or `stack.env` file: Portainer does that. To update, open the stack, click **Update the stack** and switch on pulling the images again.
 
+**From your own fork.** A fork is useful when your company wants to change BingBong, or decide itself when to update.
+
+1. Fork the repository and switch on the workflows under **Actions**. Every push to `main` in your fork is then checked, and its images are published under your own name.
+2. In Portainer, choose **Repository** instead of the web editor. Fill in the address of your fork, `refs/heads/main`, and the compose path `compose.yaml`.
+3. Add `LAN_IP` as above, and `BINGBONG_IMAGES=ghcr.io/<owner>` with the name of the fork's owner in small letters. Without it, you get the images of this repository.
+4. New packages on GitHub can start as private. Make the four `bingbong` packages public, or add ghcr.io with a login under **Registries** in Portainer.
+
+A fork of a public repository is public too. Keep addresses, certificates and passwords out of it, and put them in Portainer.
+
 **With a `stack.env` file.** Docker Compose itself only reads `.env`. For another name, add it to each command: `docker compose --env-file stack.env up -d`.
 
 **Updating.** Back up first, then run `docker compose pull` and `docker compose up -d`. Every version is also published under its full commit number. To stay on one, put `BINGBONG_VERSION=<commit>` in `.env`. The database only moves forward, so going back to an older version needs the backup.
