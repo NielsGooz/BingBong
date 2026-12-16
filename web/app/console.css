@@ -1186,6 +1186,8 @@ body {
     bottom: 82px;
     column-gap: 14px;
     &[data-picture="true"] { grid-template: "picture words" 88px "status status" auto / 88px minmax(0, 1fr); }
+    /* Not in percent: Safari then takes the height of the whole readout, and the cover runs through the text. */
+    > .artwork { width: 88px; height: 88px; }
     .words { align-self: center; }
     /* The dial right below already shows the station. */
     .station { display: none; }

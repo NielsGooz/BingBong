@@ -2,11 +2,15 @@
 name: bingbong-verify
 services:
   engine:
+    image: bingbong-verify-engine
     ports:
       - "127.0.0.1:18080:8080" # Lets the tests read the engine's own counters.
   api:
+    image: bingbong-verify-api
     environment:
       COVERS: http://station:8000
+  web:
+    image: bingbong-verify-web
   station:
     image: node:24-alpine
     init: true

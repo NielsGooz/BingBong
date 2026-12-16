@@ -1,5 +1,7 @@
 # BingBong
 
+[![CI](https://github.com/NielsGooz/BingBong/actions/workflows/ci.yml/badge.svg)](https://github.com/NielsGooz/BingBong/actions/workflows/ci.yml)
+
 Self-hosted radio for the whole company, with a week plan, a live equaliser and an intercom that sounds gloriously terrible.
 
 ![The BingBong console with the song, the album cover and the station on the display](docs/console.png)
@@ -54,17 +56,24 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 
 ## Run the server
 
-You need Docker with Compose and about 10 GB of free disk space. The server runs on Linux, or on Windows with Docker Desktop.
+You need Docker with Compose 2.23.1 or newer. The server runs on Linux, or on Windows with Docker Desktop. The images are for Intel and AMD computers.
 
-1. Copy `.env.example` to `.env` and set `LAN_IP` to the network address of the computer.
-2. Start it:
+1. Put [`compose.yaml`](compose.yaml) in an empty folder. You do not need the rest of the code.
+2. Make a file `.env` beside it, with the network address of the computer:
 
    ```sh
-   docker compose up -d --build
+   LAN_IP=192.168.1.10
    ```
 
-3. Open `https://<address>` and make the admin account. Do this right away: until then, whoever opens the page first becomes the admin.
-4. Open `http://<address>/speaker` on the computer that has the speaker.
+   [`.env.example`](.env.example) lists the other settings.
+3. Start it:
+
+   ```sh
+   docker compose up -d --no-build
+   ```
+
+4. Open `https://<address>` and make the admin account. Do this right away: until then, whoever opens the page first becomes the admin.
+5. Open `http://<address>/speaker` on the computer that has the speaker.
 
 A fresh install is silent. Choose a station, or fill the week plan and switch it on.
 
@@ -75,6 +84,10 @@ Browsers wait for a click before they play sound. To start the speaker by itself
 ```powershell
 start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --autoplay-policy=no-user-gesture-required"
 ```
+
+**Updating.** Back up first, then run `docker compose pull` and `docker compose up -d --no-build`. Every version is also published under its full commit number. To stay on one, put `BINGBONG_VERSION=<commit>` in `.env`. The database only moves forward, so going back to an older version needs the backup.
+
+**While the images are private,** Docker must log in once: `docker login ghcr.io`, with your GitHub name and a token that has only `read:packages`.
 
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
@@ -125,9 +138,10 @@ flowchart LR
 | `dotnet test api.tests` | Tests accounts, permissions, the week plan, the library and alarms |
 | `pnpm --dir web test` | Tests the week plan and equaliser logic of the console |
 | `pnpm --dir web dev` | Starts the console on http://localhost:3000, connected to the server on this computer |
-| `./verify.sh` | Runs everything, including the containers and the browser tests |
+| `docker compose up -d --build` | Builds the images from your own copy of the code and starts them |
+| `./verify.sh` | Runs everything, including the containers and the browser tests. Needs about 10 GB of free disk space |
 
-You need [Node.js](https://nodejs.org) 24 and [pnpm](https://pnpm.io) 10. Run `pnpm --dir web install` first. The browser tests use the installed Edge. For Playwright's own Chromium, run `pnpm --dir web exec playwright install chromium` once and start `CHANNEL= ./verify.sh`.
+You need [Node.js](https://nodejs.org) 24 and [pnpm](https://pnpm.io) 10. Run `pnpm --dir web install` first. The browser tests use the installed Edge, plus WebKit, which `verify.sh` downloads once. For Playwright's own Chromium, run `pnpm --dir web exec playwright install chromium` once and start `CHANNEL= ./verify.sh`.
 
 The engine and the API need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Read [CLAUDE.md](CLAUDE.md) for the rules of the audio thread before you change it.
 

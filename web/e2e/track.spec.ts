@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, webkit, type APIRequestContext, type Page } from "@playwright/test";
 import { ADMIN, api, listenOnConsole, pitch, put, reset, TONES } from "./help";
 
 // A station that sends track text, see station.mjs. The tone tells which song really sounds.
@@ -50,6 +50,17 @@ test("title, artist and cover are shown, and change together with the sound", as
   const dial = (await page.locator(".dial").boundingBox())!.y;
   expect(await bottom(".readout > p")).toBeLessThan(dial);
   expect(await bottom(".readout > .artwork")).toBeLessThan(dial);
+  // Every browser on an iPhone is Safari inside, and that lays out pictures differently.
+  const safari = await webkit.launch();
+  const iphone = await safari.newPage({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, storageState: ADMIN });
+  await iphone.goto(process.env.BASE_URL!);
+  const cover = iphone.locator(".readout > .artwork:not([data-logo=true])");
+  await expect.poll(() => cover.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBeGreaterThan(0);
+  await iphone.waitForTimeout(700); // The picture grows into place.
+  const box = (await cover.boundingBox())!;
+  expect(box.height).toBeCloseTo(box.width, 0);
+  expect(box.y + box.height).toBeLessThanOrEqual((await iphone.locator(".readout > p").boundingBox())!.y);
+  await safari.close();
   // The station sends its text 0.6 s after the start of a song, see station.mjs.
   console.log(`MEASURED title against sound: ${gaps.join(", ")} ms, of which 600 ms is the station itself`);
   for (const g of gaps) expect(Math.abs(g - 600)).toBeLessThan(700);

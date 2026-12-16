@@ -1,0 +1,66 @@
+# Every push runs ./verify.sh. On main the images are then published, started the way an installation does, and made the latest.
+# This repository is public: use GitHub's own runners only, never one of ours.
+name: CI
+on:
+  push:
+  pull_request:
+permissions: { contents: read }
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+env:
+  LAN_IP: 127.0.0.1
+jobs:
+  verify:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm install -g pnpm@10.33.0
+      - name: Browsers
+        working-directory: web
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium webkit
+      - run: ./verify.sh
+        env: { CHANNEL: "" }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: test-results, path: web/test-results, retention-days: 7 }
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Build and publish as this commit
+        run: BINGBONG_VERSION=${{ github.sha }} docker compose build --push
+  install:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Start the published images with nothing but compose.yaml
+        env:
+          BINGBONG_VERSION: ${{ github.sha }}
+        run: |
+          mkdir /tmp/bingbong && cp compose.yaml /tmp/bingbong && cd /tmp/bingbong
+          docker compose pull --quiet
+          docker compose up -d --no-build --wait --wait-timeout 120
+          curl -fsSk https://localhost/api/health
+          curl -fsS http://localhost/speaker >/dev/null
+          timeout 30 sh -c 'until docker compose logs mediamtx | grep -q "is publishing to path"; do sleep 1; done'
+      - name: Make this the latest version
+        run: |
+          for part in engine api web; do
+            docker buildx imagetools create -t ghcr.io/nielsgooz/bingbong-$part:latest ghcr.io/nielsgooz/bingbong-$part:${{ github.sha }}
+          done
+      - if: failure()
+        run: cd /tmp/bingbong && BINGBONG_VERSION=${{ github.sha }} docker compose logs --tail 50

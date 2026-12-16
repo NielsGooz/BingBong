@@ -44,6 +44,6 @@ code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code https://localhost:18443/api/health)" = 200 ]
 
 step "Browser: first-time setup, console, permissions, real stream, restarts"
-(cd web && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
+(cd web && pnpm exec playwright install webkit && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
 
 step "Everything passed"

@@ -2,6 +2,7 @@ name: bingbong
 
 services:
   engine:
+    image: ghcr.io/nielsgooz/bingbong-engine:${BINGBONG_VERSION:-latest}
     build: { context: ., dockerfile: engine/Dockerfile }
     stop_grace_period: 4s
     environment:
@@ -18,14 +19,15 @@ services:
       MTX_WEBRTCADDITIONALHOSTS: ${LAN_IP:?Set LAN_IP in .env to the network address of this PC}
       MTX_WEBRTCLOCALUDPADDRESS: ":${RTC_PORT:-8189}"
       MTX_WEBRTCLOCALTCPADDRESS: ":${RTC_PORT:-8189}"
-    volumes:
-      - ./deploy/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+    configs:
+      - { source: mediamtx, target: /mediamtx.yml }
     ports:
       - "${RTC_PORT:-8189}:${RTC_PORT:-8189}/udp"
       - "${RTC_PORT:-8189}:${RTC_PORT:-8189}/tcp" # Used when the network blocks UDP.
     restart: unless-stopped
 
   api:
+    image: ghcr.io/nielsgooz/bingbong-api:${BINGBONG_VERSION:-latest}
     build: { context: ., dockerfile: api/Dockerfile }
     stop_grace_period: 4s
     environment:
@@ -39,6 +41,7 @@ services:
     restart: unless-stopped
 
   web:
+    image: ghcr.io/nielsgooz/bingbong-web:${BINGBONG_VERSION:-latest}
     build:
       context: web
       additional_contexts: { deploy: deploy/nginx }
@@ -58,3 +61,30 @@ volumes:
   api-data:
   library:
   tls:
+
+configs:
+  mediamtx:
+    content: |
+      # Only RTSP in (engine) and WebRTC out (browsers). Everything else is off.
+      logLevel: info
+      rtsp: true
+      rtspTransports: [tcp]
+      rtmp: false
+      hls: false
+      srt: false
+      moq: false
+      webrtc: true
+      # The container has an address that browsers cannot reach. Compose passes the address of the PC instead.
+      webrtcIPsFromInterfaces: false
+
+      # Neither RTSP nor WHIP is reachable from outside: compose does not publish the ports and nginx only passes WHEP.
+      authInternalUsers:
+        - user: any
+          permissions:
+            - action: publish
+              path: live/everywhere
+            - action: read
+              path: live/everywhere
+
+      paths:
+        live/everywhere:

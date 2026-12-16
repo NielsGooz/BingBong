@@ -90,6 +90,13 @@ Measured on 2026-12-15 by reading the streams:
 - "Next song" is allowed while the plan is on: the playlist stays what was planned.
 - Not made: changing the order of songs, changing a title, covers from inside the file, and reading a folder on the server.
 
+## Images: what was decided
+
+- GitHub builds three images after every push to `main` that passes the checks: engine, api and web. MediaMTX stays the maker's own image.
+- The settings of MediaMTX are inside `compose.yaml`, so that file and `.env` are a complete installation.
+- `latest` moves only after the published images started in an empty folder and the sound stream arrived.
+- GitHub runs the whole `./verify.sh` after every push, also on branches. The repository is public, so it only uses GitHub's own runners.
+
 ## Clocks
 
 A station's clock and ours are never equal. The engine keeps 2 s of each stream in hand and plays up to 0.2 % faster or

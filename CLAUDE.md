@@ -9,6 +9,7 @@ Company web radio: shared sound, strict week plan, intercom. Read PLAN.md for de
 - `dotnet test engine.tests -c Release` runs the sound tests, `dotnet test api.tests` the accounts, permissions, week plan, library and alarms.
 - `dotnet tool restore`, then `DATA=/tmp/x dotnet ef migrations add <Name> --project api` after a change in `api/Data.cs`. Never edit a migration that was released.
 - `pnpm --dir web dev` starts the console on http://localhost:3000, connected to the server on https://localhost (or `SERVER`).
+- A push to `main` runs `verify.sh` on GitHub and then publishes the images to ghcr.io (`.github/workflows/ci.yml`). `latest` moves only after the published images started with `compose.yaml` alone, so keep that file free of other files from the repository.
 - The browser tests need the test containers and an empty database, so `verify.sh` starts them.
 
 ## Architecture
