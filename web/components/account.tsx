@@ -13,6 +13,7 @@ const EXPLAIN: Record<Permission, string> = {
   library: "Upload and delete music and sounds, make playlists",
   effects: "Play a sound effect that everyone hears",
   intercom: "Hold to talk, to everyone",
+  announce: "Let a voice read a text to everyone",
   users: "Accounts, permissions and the activity log",
 };
 const ALL = Object.keys(PERMISSIONS) as Permission[];

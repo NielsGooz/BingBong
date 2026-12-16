@@ -9,7 +9,7 @@ Self-hosted radio for the whole company, with a week plan, a live equaliser and 
 The goal: everyone on the network hears the same sound. The speaker in the canteen plays it from a browser page, and anyone with permission can change the station, plan the week, ring the break bell, or hold the red button and make an announcement.
 
 > [!IMPORTANT]
-> BingBong is in early development. Radio, own music, sound effects, week plan, equaliser, intercom and accounts are shared by everyone. Typed announcements are still a preview that only you hear. See [Status](#status).
+> BingBong is in early development. Radio, own music, sound effects, week plan, equaliser, intercom, announcements and accounts are shared by everyone. See [Status](#status).
 
 ## Features
 
@@ -20,19 +20,15 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 - Sound effects on big keys: break bell, gong, alarm, or sounds you upload. The music gets softer while they play.
 - Alarms at a fixed time, such as the break bell every workday at 10:00. They ring even while the music is paused.
 - An intercom: hold the red button and talk to everyone, after a bing-bong chime. The music goes down and every screen shows who talks.
-- A "Shittiness" slider for it, from office lobby (0) to train station in a storm (100).
+- Type an announcement and a natural voice reads it to everyone, in Dutch or English. The voices run on your own server.
+- A "Shittiness" slider for both, from office lobby (0) to train station in a storm (100).
 - A 10-band equaliser with shared presets, volume and pause.
 - Accounts made in the app, with permissions per feature and an activity log. Listening needs no account.
 - VU meters with real needle behaviour, driven by the sound engine.
 - Works with mouse, touch and keyboard, on a desktop or a phone.
 
-**Preview, only you hear it**
-
-- Spoken announcements from typed text.
-
 **Planned**
 
-- Spoken announcements on the shared speaker.
 - A status page that proves the sound really plays.
 
 [PLAN.md](PLAN.md) has the phases and the decisions behind them.
@@ -52,12 +48,12 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 | Week plan | Works. The server follows it, also when no console is open. |
 | Accounts, permissions, activity log | Works. The server checks every command. |
 | Intercom | Works. The chime is heard about 0.4 s after you press, and your words follow right after it. |
-| Typed announcements | Preview in your own browser. |
+| Typed announcements | Work. A short text is heard in about 2 s. Two Dutch and two English voices. |
 | Long runs | The engine corrects for stations with a slightly different clock. A 24-hour test is still to come. |
 
 ## Run the server
 
-You need Docker with Compose 2.23.1 or newer. The server runs on Linux, or on Windows with Docker Desktop. The images are for Intel and AMD computers.
+You need Docker with Compose 2.23.1 or newer. The server runs on Linux, or on Windows with Docker Desktop. The images are for Intel and AMD computers. Keep 10 GB of disk space and 2 GB of memory free for them.
 
 1. Put [`compose.yaml`](compose.yaml) in an empty folder. You do not need the rest of the code.
 2. Make a file `.env` beside it, with the network address of the computer:

@@ -38,7 +38,7 @@ export function Speaker() {
     link !== "on" ? ["No connection", "Trying again by itself."]
     : blocked ? ["Ready", "This browser waits for a click before it plays sound."]
     : !engine ? ["Playing", "The control server does not answer. The sound goes on."]
-    : engine.talker ? ["Attention please", `${engine.talker} is talking.`]
+    : engine.talker ? ["Attention please", `${engine.talker}.`]
     : engine.paused ? ["Paused", "Someone paused the music for everyone."]
     : engine.signal === "off" ? ["Silence", "Nothing is planned or chosen for this moment. Leave this page open."]
     : engine.signal === "connecting" ? ["Tuning in", "The station is connecting."]

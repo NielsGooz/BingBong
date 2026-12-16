@@ -104,7 +104,7 @@ export function Tuner({ onStations }: { onStations: () => void }) {
   const inPlan = plan && typeof plan !== "string";
   const status =
     talk === "recording" ? "Everyone hears you, right after the chime."
-    : talk === "sending" ? (talker && talker !== s.me?.name ? `${talker} is talking.` : "The music comes back by itself.")
+    : talk === "sending" ? (talker && talker !== `${s.me?.name} is talking` ? `${talker}.` : "The music comes back by itself.")
     : !s.online ? "Connecting to the radio…"
     : !s.engine ? "The sound engine does not answer. Trying again."
     : s.listening && s.link === "lost" ? "This device lost the sound. Trying again."

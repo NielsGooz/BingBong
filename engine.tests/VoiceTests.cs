@@ -200,6 +200,34 @@ public class VoiceTests
     }
 
     [Fact]
+    public async Task A_finished_recording_is_played_whole_and_can_be_cut_short()
+    {
+        // Longer than the ring, and all of it at once.
+        byte[] Recording() => MemoryMarshal.AsBytes<short>(Tone(1000, 0.3, 9, 24000).Select(s => (short)(s * 32767)).ToArray()).ToArray();
+        var mixer = Silent();
+        var voice = new Voice("Long", 0);
+        mixer.Open(voice);
+        var listening = voice.Listen(new MemoryStream(Recording()), 24000, default);
+        var heard = 0;
+        while (mixer.Voice is not null)
+        {
+            if (Strength(Render(mixer, 0.02), 1000) > 0.1) heard++;
+            await Task.Delay(1);
+            if (listening.IsCompleted) voice.End();
+        }
+        Assert.InRange(heard / (double)Audio.FramesPerSecond, 8.9, 9.1);
+
+        voice = new Voice("Cut", 0);
+        mixer.Open(voice);
+        listening = voice.Listen(new MemoryStream(Recording()), 24000, default);
+        Render(mixer, 2);
+        voice.Cut();
+        Render(mixer, 0.2);
+        Assert.Null(mixer.Voice);
+        await listening.WaitAsync(TimeSpan.FromSeconds(1)); // And nothing waits for a channel that is closed.
+    }
+
+    [Fact]
     public void A_connection_that_hangs_closes_by_itself()
     {
         var mixer = Silent();

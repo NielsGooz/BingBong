@@ -23,7 +23,9 @@ public enum Permission
     Volume = 64,
     /// <summary>Talk to everyone over the intercom.</summary>
     Intercom = 128,
-    All = Music | Sound | Plan | Users | Library | Effects | Volume | Intercom,
+    /// <summary>Let a voice read a typed text to everyone.</summary>
+    Announce = 256,
+    All = Music | Sound | Plan | Users | Library | Effects | Volume | Intercom | Announce,
 }
 
 public sealed class User

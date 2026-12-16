@@ -17,13 +17,14 @@ public sealed class Latest
 }
 
 /// <summary>Listening only. Commands are HTTP requests, so every single one passes the permission check.</summary>
-public sealed class RadioHub(Latest latest, Radio radio, NowPlaying playing) : Hub
+public sealed class RadioHub(Latest latest, Radio radio, NowPlaying playing, Announcer announcer) : Hub
 {
     public override async Task OnConnectedAsync()
     {
         await Clients.Caller.SendAsync("radio", radio.View);
         await Clients.Caller.SendAsync("state", latest.Engine);
         await Clients.Caller.SendAsync("track", playing.Track);
+        await Clients.Caller.SendAsync("announcements", announcer.Waiting);
     }
 }
 

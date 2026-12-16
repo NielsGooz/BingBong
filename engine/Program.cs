@@ -57,7 +57,7 @@ app.MapPost("/play", async (FileRequest body, CancellationToken stop) =>
     if (!Library.IsId(body.Id) || (Chimes.Find(body.Id) ?? await library.Effect(body.Id, stop)) is not { } samples) return Results.BadRequest();
     return mixer.Ring(new Shot(body.Id, samples)) ? Results.Ok() : Results.Conflict();
 });
-// The body is live 16-bit mono sound. It ends when the talker lets go, the answer comes when the last word was played.
+// The body is 16-bit mono sound, live from a microphone or a finished announcement. The answer comes when the last word was played.
 app.MapPost("/talk", async (string name, int rate, int shittiness, HttpRequest request, CancellationToken stop) =>
 {
     if (rate is < 8000 or > 192000 || shittiness is < 0 or > 100) return Results.BadRequest();
@@ -66,13 +66,13 @@ app.MapPost("/talk", async (string name, int rate, int shittiness, HttpRequest r
     try
     {
         await voice.Listen(request.Body, rate, stop);
-    }
-    catch (Exception e) when (e is IOException or OperationCanceledException) { /* The talker is gone. */ }
-    finally
-    {
         voice.End();
+        while (mixer.Voice == voice) await Task.Delay(20, stop);
     }
-    while (mixer.Voice == voice) await Task.Delay(20, CancellationToken.None);
+    catch (Exception e) when (e is IOException or OperationCanceledException)
+    {
+        voice.Cut(); // Taken back by the server. A talker who lost the connection ends in the normal way.
+    }
     return Results.Ok();
 });
 app.MapPost("/hush", () => mixer.Shot?.Stop());

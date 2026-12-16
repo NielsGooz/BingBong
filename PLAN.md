@@ -15,7 +15,7 @@ Runs in Docker on a Windows PC. The speaker on that PC plays through a browser p
 | Users | Personal accounts with permissions per feature, see below. Listening needs no account. |
 | Database | SQLite, one file inside the app. No separate database server. Holds accounts, stations, week plan and activity log. |
 | Speech during the chime | Held, and played after the chime. |
-| Voices | Only Piper voices cleared for commercial use. |
+| Voices | Canora for Dutch and Kokoro for English, both Apache 2.0. They run on the server itself, without a graphics card. |
 
 ## Users and permissions
 
@@ -60,7 +60,7 @@ Each phase ends with passing checks in `verify.sh` and a commit.
    - Done on 2026-12-15.
 5. **Proof.** Status page, canary, test signal, kiosk view, OpenTelemetry.
 6. **Intercom.** Live push-to-talk through the FX chain. WAV files at 0, 50 and 100. Done on 2026-12-16.
-7. **Announcements.** Piper, through the same FX chain.
+7. **Announcements.** Typed text, spoken through the same FX chain. Done on 2026-12-16.
 8. **More zones, MP3 stream, 24-hour soak.**
 
 ## Now playing: what is known
@@ -110,9 +110,21 @@ Measured on 2026-12-15 by reading the streams:
 Measured on 2026-12-16 with test browsers and the server on one PC: from pressing the button to the chime on another device
 353 ms as median, 428 ms at worst. That includes the 0.12 s of holding.
 
+## Announcements: what was decided
+
+- Canora instead of Piper: its makers measured 4.2 out of 5 for naturalness against 3.7 for the best Dutch Piper voice, with an automatic measure.
+  It is a young project, so the image holds one fixed version of every file, checked by its checksum.
+- The container `tts` has no internet and no open port. Only the API reaches it. Texts are never sent to anyone.
+- The voice is made while the sender waits, so a problem is known at once. 17 s of speech took 3.3 s on the test PC.
+- 300 characters at most, three announcements a minute per person, ten waiting at most. Anyone who may announce can stop one.
+- An announcement waits while someone talks. One that could not play within five minutes is dropped. A restart of the API empties the list.
+- The text is in the activity log.
+- Known limits: English is made with a simpler table of sounds than Kokoro's own tool uses, so a rare word can sound odd.
+  English words in a Dutch text are read the Dutch way.
+
 ## Images: what was decided
 
-- GitHub builds three images after every push to `main` that passes the checks: engine, api and web. MediaMTX stays the maker's own image.
+- GitHub builds four images after every push to `main` that passes the checks: engine, api, web and tts. MediaMTX stays the maker's own image.
 - The settings of MediaMTX are inside `compose.yaml`, so that file and `.env` are a complete installation.
 - `latest` moves only after the published images started in an empty folder and the sound stream arrived.
 - GitHub runs the whole `./verify.sh` after every push, also on branches. The repository is public, so it only uses GitHub's own runners.

@@ -28,7 +28,7 @@ public sealed class Voice
     private float _hiss;
     private uint _seed = 0x2545F491;
     private int _at, _dry, _tail = -1;
-    private volatile bool _ended;
+    private volatile bool _ended, _cut, _closed;
 
     public string Name { get; }
 
@@ -45,7 +45,7 @@ public sealed class Voice
         _burst = (int)((0.05 + 0.12 * r) * Audio.Rate);
     }
 
-    /// <summary>Takes 16-bit mono sound until the talker lets go. Sound that comes in faster than it is played is dropped once the ring is full.</summary>
+    /// <summary>Takes 16-bit mono sound until the talker lets go. A finished recording comes in faster than it is played, so then this waits.</summary>
     public async Task Listen(Stream body, int rate, CancellationToken stop)
     {
         var bytes = new byte[8192];
@@ -58,7 +58,7 @@ public sealed class Voice
         {
             have += read;
             var count = Convert(MemoryMarshal.Cast<byte, short>(bytes.AsSpan(0, have & ~1)));
-            _speech.Write(ready.AsSpan(0, count));
+            while (!_speech.Write(ready.AsSpan(0, count)) && !_closed) await Task.Delay(20, stop);
             if ((have & 1) == 1) bytes[0] = bytes[have - 1];
             have &= 1;
         }
@@ -80,9 +80,13 @@ public sealed class Voice
     /// <summary>The talker let go. What is still in the ring is played first.</summary>
     public void End() => _ended = true;
 
+    /// <summary>Stops in the middle of a word, and closes the channel as usual.</summary>
+    public void Cut() => _cut = true;
+
     /// <summary>Returns false when the channel is closed.</summary>
     public bool AddTo(Span<float> mix)
     {
+        if (_tail < 0 && _cut) _tail = 0;
         if (_tail < 0 && _at >= Chime)
         {
             // The order matters: whatever was written before the end is seen here.
@@ -112,7 +116,8 @@ public sealed class Voice
             mix[i * 2] += y;
             mix[i * 2 + 1] += y;
         }
-        return _tail < _burst + Audio.Rate / 20;
+        _closed = _tail >= _burst + Audio.Rate / 20;
+        return !_closed;
     }
 
     /// <summary>The relay: a short thump that dies out within 8 ms.</summary>

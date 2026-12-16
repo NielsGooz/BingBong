@@ -43,6 +43,30 @@ code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code -X POST http://localhost:18000/api/setup)" = 302 ]
 [ "$(code https://localhost:18443/api/health)" = 200 ]
 
+step "Voices: both languages speak, without internet"
+dc exec -T tts python - <<'PY'
+import json, urllib.error, urllib.request
+def ask(**body):
+    return urllib.request.urlopen(urllib.request.Request("http://localhost:8080/speak", json.dumps(body).encode())).read()
+# The same sentence as in Canora's own samples, where it takes 6.175 s.
+said = len(ask(text="Goedemorgen! Vandaag wordt het een zonnige dag met temperaturen rond de 21 graden.", voice="noor")) / 48000
+assert 5.9 < said < 6.5, said
+assert 2 < len(ask(text="Lunch is ready in the canteen.", voice="heart")) / 48000 < 5
+for wrong in (dict(text="...", voice="noor"), dict(text="x", voice="../x"), dict(text="x")):
+    try:
+        ask(**wrong)
+    except urllib.error.HTTPError as e:
+        assert e.code in (400, 422), e.code
+    else:
+        raise AssertionError(wrong)
+try:
+    urllib.request.urlopen("https://huggingface.co", timeout=3)
+except OSError:
+    print("no way out: good")
+else:
+    raise AssertionError("the voices can reach the internet")
+PY
+
 step "Browser: first-time setup, console, permissions, real stream, restarts"
 (cd web && pnpm exec playwright install webkit && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
 

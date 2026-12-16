@@ -1,7 +1,7 @@
 "use client";
 /** The console's side of the shared radio: state comes in over SignalR, commands go out over HTTP. */
 import { useSyncExternalStore } from "react";
-import { follow, type EngineState, type Radio, type RadioView, type Track } from "./hub";
+import { follow, type Announcement, type EngineState, type Radio, type RadioView, type Track } from "./hub";
 import type { Library } from "./library";
 import { playStream, type Player } from "./player";
 import { amsterdam, nextSlot, slotAt, type Alarm, type Slot } from "./schedule";
@@ -9,7 +9,7 @@ import type { Station } from "./stations";
 import type { Link } from "./whep";
 
 export type { Library, Sound } from "./library";
-export const PERMISSIONS = { music: "Music", volume: "Volume", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", intercom: "Intercom", users: "Users" } as const;
+export const PERMISSIONS = { music: "Music", volume: "Volume", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", intercom: "Intercom", announce: "Announce", users: "Users" } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type User = { id: number; name: string; permissions: Permission[]; blocked: boolean };
 export type Talk = "idle" | "asking" | "recording" | "sending";
@@ -30,19 +30,19 @@ export type State = Radio & {
   link: Link;
   playing: boolean;
   notice: string | null;
-  /** How the intercom sounds for your next message. */
+  /** How the intercom sounds for your next message or announcement. */
   shittiness: number;
   /** What you do with the intercom. `engine.talker` tells who is on the air. */
   talk: Talk;
-  /** Announcements, a preview on this device. */
-  queue: { id: string; text: string; lang: string }[];
+  /** The one that plays comes first. */
+  announcements: Announcement[];
 };
 
 const initial: State = {
   paused: false, volume: 0.7, eq: Array(10).fill(0), presets: [], stations: [], slots: [], planOn: false, picked: null, planVersion: 0, alarms: [],
   online: false, stationId: null, engine: null, track: null, setup: null, me: null, library: null,
   listening: false, link: "connecting", playing: false, notice: null,
-  shittiness: 50, talk: "idle", queue: [],
+  shittiness: 50, talk: "idle", announcements: [],
 };
 
 let state = initial;
@@ -106,6 +106,7 @@ export const connect = () =>
     state: (engine) => set({ engine }),
     radio: receive,
     track: (track) => set({ track }),
+    announcements: (announcements) => set({ announcements }),
     session: () => void readSession(),
     library: () => void readLibrary(),
     online: (online) => {
@@ -199,6 +200,14 @@ export const engine = {
   skip: () => change("music", {}, "radio/skip", null, "POST"),
   playEffect: (id: string) => call("POST", `effects/${id}`).then(() => set({ notice: null }), (e: Error) => set({ notice: e.message })),
   stopEffect: () => call("DELETE", "effects").catch((e: Error) => set({ notice: e.message })),
+  setShittiness: (shittiness: number) => set({ shittiness }),
+  /** Takes a few seconds, because the voice is made first. Returns whether it worked. */
+  announce: (text: string, voice: string) =>
+    call("POST", "announcements", { text, voice, shittiness: state.shittiness }).then(
+      () => (set({ notice: null }), true),
+      (e: Error) => (set({ notice: e.message }), false),
+    ),
+  stopAnnouncement: (id: string) => call("DELETE", `announcements/${id}`).catch((e: Error) => set({ notice: e.message })),
   sounds: () => state.library?.sounds ?? [],
   setLibrary: (library: Library) => set({ library }),
   /** The engine connects for real and listens for real sound. */

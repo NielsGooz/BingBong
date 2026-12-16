@@ -796,10 +796,13 @@ body {
     color: var(--ink-2);
     transition: color 0.15s, translate 0.3s var(--spring);
     &:hover { color: var(--ink); translate: 4px 0; }
+    &:disabled { opacity: 0.42; pointer-events: none; }
   }
 }
 .queue {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  contain: inline-size; /* A long text must not make the page wider. */
   gap: 6px;
   font-size: 14px;
   li { display: flex; justify-content: space-between; gap: 8px; animation: rise 0.35s var(--spring); }

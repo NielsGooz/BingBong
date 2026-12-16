@@ -112,6 +112,38 @@ test("the music goes down under a message and comes back", async ({ page, browse
   expect(await pitch(other)).toBeLessThan(450);
 });
 
+test("an announcement is spoken to everyone, the next one waits, and it can be stopped", async ({ page, browser }) => {
+  const other = await (await browser.newContext({ ignoreHTTPSErrors: true, storageState: undefined, viewport: { width: 1280, height: 900 } })).newPage();
+  await other.goto(process.env.BASE_URL!);
+  await listenOnConsole(other);
+  await expect(other.getByRole("textbox", { name: "Announcement" })).toBeDisabled();
+  expect(await put(admin, "radio/paused", { paused: true })).toBe(200);
+  await expect.poll(() => level(other)).toBeLessThan(0.001);
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Announcement" }).fill("Goedemorgen! Vandaag wordt het een zonnige dag met temperaturen rond de 21 graden.");
+  const ms = await timeUntil(other, 0.02, "above", () => page.getByRole("button", { name: "Announce", exact: true }).click());
+  console.log(`MEASURED announcement of 6 seconds, from the click to the chime: ${ms} ms`);
+  await expect(other.getByText("Announcement by Admin.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Announcement" })).toHaveValue("");
+  await page.getByRole("button", { name: "De lunch staat klaar." }).click();
+  const list = page.getByRole("list", { name: "Announcements" }).getByRole("listitem");
+  await expect(list).toHaveCount(2);
+  expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])).toEqual([1440, 1440]);
+  // The chime takes 1.25 s and the sentence 6.2 s. It is speech, so there are short pauses in it.
+  await other.waitForTimeout(1500);
+  let loud = 0;
+  for (let i = 0; i < 40; i++) {
+    if ((await level(other)) > 0.02) loud++;
+    await other.waitForTimeout(100);
+  }
+  expect(loud).toBeGreaterThan(20);
+  await expect(list).toHaveCount(1, { timeout: 8000 });
+  await expect.poll(() => level(other), { timeout: 5000 }).toBeGreaterThan(0.02);
+  await page.getByRole("button", { name: "Stop: De lunch staat klaar." }).click();
+  await expect(list).toHaveCount(0);
+  await expect.poll(() => level(other), { timeout: 1500 }).toBeLessThan(0.001);
+});
+
 test("without the permission the button does nothing, and neither does the address behind it", async ({ browser }) => {
   expect((await admin.post("/api/users", { data: { name: "Quiet", password: SECRET, permissions: ["music", "effects"] } })).status()).toBe(200);
   const context = await browser.newContext({ ignoreHTTPSErrors: true, storageState: undefined, viewport: { width: 1280, height: 900 } });

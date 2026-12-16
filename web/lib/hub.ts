@@ -5,9 +5,11 @@ import type { Station } from "./stations";
 
 export type Signal = "off" | "connecting" | "on" | "lost";
 /** What the engine reports about itself, once a second and on every change. Null means unreachable. */
-export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean; effect: string | null; talker: string | null };
+export type EngineState = { paused: boolean; signal: Signal; sourceId: string | null; encoder: boolean; effect: string | null; /** Who is on the air, as a short sentence. */ talker: string | null };
 /** What plays now, as far as the station tells. A programme has the broadcaster as artist. */
 export type Track = { stationId: string; title: string; artist: string | null; cover: string | null };
+/** Typed text that waits or is being spoken. */
+export type Announcement = { id: string; who: string; text: string };
 export type Preset = { name: string; gains: number[] };
 export type Radio = {
   paused: boolean;
@@ -28,6 +30,7 @@ type On = {
   state: (s: EngineState | null) => void;
   radio?: (v: RadioView) => void;
   track?: (t: Track | null) => void;
+  announcements?: (a: Announcement[]) => void;
   /** Accounts or permissions changed. */
   session?: () => void;
   /** Files or playlists changed. */
@@ -55,6 +58,7 @@ export function follow(on: On) {
   });
   hub.on("radio", (v: RadioView) => on.radio?.(v));
   hub.on("track", (t: Track | null) => on.track?.(t));
+  hub.on("announcements", (a: Announcement[]) => on.announcements?.(a));
   hub.on("session", () => on.session?.());
   hub.on("library", () => on.library?.());
   hub.onreconnecting(() => {

@@ -1,8 +1,5 @@
 "use client";
-/**
- * Hold to talk. The microphone goes live to the engine, which plays it after the chime on every speaker.
- * Announcing is still a PREVIEW: the voice of this browser, heard on this device only.
- */
+/** Hold to talk. The microphone goes live to the engine, which plays it after the chime on every speaker. */
 import { get, may, mute, set } from "./engine";
 import { live } from "./live";
 
@@ -89,30 +86,7 @@ function talk() {
   set({ talk: "recording", notice: null });
 }
 
-let speaking = false;
-async function drain() {
-  if (speaking) return;
-  speaking = true;
-  mute(true);
-  for (let item; (item = get().queue[0]); ) {
-    const { text, lang } = item;
-    set({ queue: get().queue.slice(1) });
-    await new Promise<void>((done) => {
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang;
-      u.voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(lang)) ?? null;
-      u.onend = u.onerror = () => done();
-      setTimeout(done, 20_000);
-      speechSynthesis.speak(u);
-    });
-  }
-  mute(false);
-  speaking = false;
-}
-
 export const intercom = {
-  setShittiness: (shittiness: number) => set({ shittiness }),
-
   async press() {
     const s = get();
     if (s.talk !== "idle" || held) return;
@@ -135,12 +109,5 @@ export const intercom = {
   release() {
     held = false;
     letGo();
-  },
-  announce(text: string, lang: string) {
-    set({ queue: [...get().queue, { id: crypto.randomUUID(), text, lang }] });
-    void drain();
-  },
-  unqueue(id: string) {
-    set({ queue: get().queue.filter((q) => q.id !== id) });
   },
 };

@@ -65,12 +65,12 @@ public sealed class Talker(IHttpClientFactory http, ActivityLog log, TimeProvide
     private async Task<string?> Relay(WebSocket socket, User by, int rate, int shittiness)
     {
         using var sound = new LiveSound(socket, clock);
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/talk?name={Uri.EscapeDataString(by.Name)}&rate={rate}&shittiness={shittiness}") { Content = sound };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/talk?name={Uri.EscapeDataString($"{by.Name} is talking")}&rate={rate}&shittiness={shittiness}") { Content = sound };
         request.Headers.ExpectContinue = true; // A busy engine says so before the sound is sent.
         try
         {
             using var answer = await http.CreateClient("engine").SendAsync(request);
-            if (answer.StatusCode == HttpStatusCode.Conflict) return "Someone else is talking. Wait until the message is done.";
+            if (answer.StatusCode == HttpStatusCode.Conflict) return "The intercom is busy. Wait until the message is done.";
             answer.EnsureSuccessStatusCode();
         }
         catch (HttpRequestException e)

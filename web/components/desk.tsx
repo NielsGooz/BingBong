@@ -20,9 +20,9 @@ export function Talk() {
   const may = useMay("intercom");
   const me = useEngine((s) => s.me?.name);
   const talker = useEngine((s) => s.engine?.talker);
-  const other = talker && talker !== me ? talker : null;
+  const other = talker && talker !== `${me} is talking` ? talker : null;
   const off = talk === "idle" && (!may || !!other);
-  const [big, small] = !off ? TALK[talk] : other ? ["Busy", `${other} is talking`] : ["Intercom", me ? "your account may not talk" : "needs an account"];
+  const [big, small] = !off ? TALK[talk] : other ? ["Busy", other] : ["Intercom", me ? "your account may not talk" : "needs an account"];
   const notice = useEngine((s) => s.notice);
   const ref = useRef<HTMLButtonElement>(null);
 
@@ -142,19 +142,29 @@ const QUICK = [
   { nl: "De vergadering begint over vijf minuten.", en: "The meeting starts in five minutes." },
   { nl: "Er staat een bezoeker bij de receptie.", en: "There is a visitor at reception." },
 ];
-const VOICES = { nl: "Dutch voice", en: "English voice" };
+const VOICES = { noor: "Noor, Dutch", daan: "Daan, Dutch", heart: "Heart, English", michael: "Michael, English" };
 
 export function Announce() {
   const shittiness = useEngine((s) => s.shittiness);
-  const queue = useEngine((s) => s.queue);
+  const waiting = useEngine((s) => s.announcements);
+  const may = useMay("announce");
+  const me = useEngine((s) => !!s.me);
   const [text, setText] = useState("");
-  const [lang, setLang] = useState<"nl" | "en">("nl");
+  const [voice, setVoice] = useState<keyof typeof VOICES>("noor");
+  const [busy, setBusy] = useState(false);
+  const lang = VOICES[voice].endsWith("Dutch") ? "nl" : "en";
+  const say = async (what: string) => {
+    setBusy(true);
+    const done = await engine.announce(what, voice);
+    setBusy(false);
+    return done;
+  };
   const place = PLACES.reduce((a, b) => (Math.abs(b[0] - shittiness) < Math.abs(a[0] - shittiness) ? b : a));
   const rough = (shittiness / 100) ** 1.5;
   return (
     <div className="announce">
       <p>
-        <b>Preview.</b> Only this device plays announcements for now. The slider is real: it sets the sound of hold to talk.
+        {may ? "A voice reads your text to everyone, after the chime." : me ? "Your account may not make announcements." : "Only people with an account make announcements."}
       </p>
       <svg width="0" height="0" aria-hidden className="absolute">
         <filter id="rough" x="-5%" y="-30%" width="110%" height="160%">
@@ -165,20 +175,19 @@ export function Announce() {
       <div className="shit">
         <label htmlFor="shittiness">Shittiness</label>
         <output>{shittiness}</output>
-        <input id="shittiness" type="range" min={0} max={100} value={shittiness} aria-valuetext={`${shittiness}, ${place[1]}`} onChange={(e) => intercom.setShittiness(e.currentTarget.valueAsNumber)} />
+        <input id="shittiness" type="range" min={0} max={100} value={shittiness} aria-valuetext={`${shittiness}, ${place[1]}`} onChange={(e) => engine.setShittiness(e.currentTarget.valueAsNumber)} />
         <strong style={{ filter: shittiness ? "url(#rough)" : undefined }}>{place[1]}</strong>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!text.trim()) return;
-          intercom.announce(text.trim(), lang);
-          setText("");
+          if (text.trim() && !busy) void say(text.trim()).then((done) => done && setText(""));
         }}
       >
         <textarea
           value={text}
           maxLength={300}
+          disabled={!may || busy}
           rows={2}
           aria-label="Announcement"
           placeholder={lang === "nl" ? "Typ een omroepbericht" : "Type an announcement"}
@@ -191,7 +200,7 @@ export function Announce() {
           }}
         />
         <div className="send">
-          <Select items={VOICES} value={lang} onValueChange={(v) => v && setLang(v as "nl" | "en")}>
+          <Select items={VOICES} value={voice} disabled={!may} onValueChange={(v) => v && setVoice(v as keyof typeof VOICES)}>
             <SelectTrigger aria-label="Voice">
               <SelectValue />
             </SelectTrigger>
@@ -203,26 +212,28 @@ export function Announce() {
               ))}
             </SelectContent>
           </Select>
-          <button className="key primary" disabled={!text.trim()}>
-            Announce
+          <button className="key primary" disabled={!may || busy || !text.trim()}>
+            {busy ? "One moment" : "Announce"}
           </button>
         </div>
       </form>
       <div className="quick" role="group" aria-label="Quick phrases">
         {QUICK.map((q) => (
-          <button key={q.en} onClick={() => intercom.announce(q[lang], lang)}>
+          <button key={q.en} disabled={!may || busy} onClick={() => void say(q[lang])}>
             {q[lang]}
           </button>
         ))}
       </div>
-      {queue.length > 0 && (
-        <ol className="queue" aria-label="Waiting">
-          {queue.map((q) => (
+      {waiting.length > 0 && (
+        <ol className="queue" aria-label="Announcements">
+          {waiting.map((q) => (
             <li key={q.id}>
               <span>{q.text}</span>
-              <button aria-label={`Remove: ${q.text}`} onClick={() => intercom.unqueue(q.id)}>
-                ×
-              </button>
+              {may && (
+                <button aria-label={`Stop: ${q.text}`} onClick={() => void engine.stopAnnouncement(q.id)}>
+                  ×
+                </button>
+              )}
             </li>
           ))}
         </ol>

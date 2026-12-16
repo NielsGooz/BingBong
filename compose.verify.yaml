@@ -9,6 +9,8 @@ services:
     image: bingbong-verify-api
     environment:
       COVERS: http://station:8000
+  tts:
+    image: bingbong-verify-tts
   web:
     image: bingbong-verify-web
   station:

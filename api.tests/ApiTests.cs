@@ -32,6 +32,7 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
         {
             s.AddSingleton<TimeProvider>(Clock);
             s.AddHttpClient("engine").ConfigurePrimaryHttpMessageHandler(() => new Engine(this, Path.Combine(data, "library")));
+            s.AddHttpClient("tts").ConfigurePrimaryHttpMessageHandler(() => new Mouth());
             s.AddHttpClient("covers").ConfigurePrimaryHttpMessageHandler(() => new Shop(Asked));
         });
     }
@@ -54,6 +55,18 @@ public sealed class Server(string data, DateTimeOffset? now = null) : WebApplica
                 Song("Evil", "Elsewhere", "https://evil.example/100x100bb.jpg"),
             ];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { results = songs }), null, "text/javascript") });
+        }
+    }
+
+    /// <summary>The sound of a text is the text itself. "..." has nothing to say and "broken" breaks.</summary>
+    private sealed class Mouth : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+        {
+            var text = (await request.Content!.ReadFromJsonAsync<JsonElement>(stop)).GetProperty("text").GetString()!;
+            return text == "broken" ? throw new HttpRequestException("no voice")
+                : text == "..." ? new(HttpStatusCode.UnprocessableEntity)
+                : new(HttpStatusCode.OK) { Content = new StringContent(text) };
         }
     }
 

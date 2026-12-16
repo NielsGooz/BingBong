@@ -25,9 +25,10 @@ pages -> HTTPS commands -> api (SQLite) -> PUT /desired -> engine
 - `engine/Library.cs` inspects uploads and plays playlists, `engine/Effects.cs` holds the built-in sounds. The volume `library` is shared: the API writes, the engine only reads.
 - `api/Library.cs` keeps files and playlists, `api/Ringer.cs` plays effects and rings alarms. A playlist is a `Station` with the address `playlist:`.
 - Intercom: page -> WebSocket `/api/talk` -> `api/Talker.cs` (permission, one at a time, limits) -> `POST /talk` -> `engine/Voice.cs` (chime, effect chain, squelch).
+- Announcements: `api/Announcer.cs` (queue, limits) gets the voice from `tts/` (Python, Canora and Kokoro, no internet) and plays it through the same `POST /talk`.
 - `api/NowPlaying.cs` reads the track text and looks up covers. Pages never load pictures from outside.
 - `web/` is a static Next.js export, served by nginx with TLS.
-- `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` sends the microphone. Announcing in that file is a preview, heard in that browser only.
+- `web/lib/engine.ts` holds the shared state in the console and sends commands. `web/lib/intercom.ts` sends the microphone.
 - `/speaker` plays the stream. Listening needs no account and works over plain HTTP.
 
 ## Engine rules

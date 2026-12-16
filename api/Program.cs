@@ -27,7 +27,9 @@ builder.Services.AddHttpClient("engine", c =>
 builder.Services.AddHttpClient("covers");
 builder.Services.AddSingleton<Covers>().AddSingleton<NowPlaying>().AddHostedService(s => s.GetRequiredService<NowPlaying>());
 builder.Services.AddHostedService<EngineRelay>().AddHostedService<EngineOrders>().AddHostedService<Broadcast>();
+builder.Services.AddHttpClient("tts", c => c.BaseAddress = new Uri(builder.Configuration["TTS"] ?? "http://tts:8080"));
 builder.Services.AddSingleton<Talker>();
+builder.Services.AddSingleton<Announcer>().AddHostedService(s => s.GetRequiredService<Announcer>());
 builder.Services.AddSingleton<Ringer>().AddHostedService(s => s.GetRequiredService<Ringer>());
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -190,6 +192,9 @@ effects.MapPost("/{id}", (string id, HttpContext http, Ringer ringer) => ringer.
 effects.MapDelete("/", (Ringer ringer) => ringer.Stop());
 
 api.MapGet("/talk", (int rate, int shittiness, HttpContext http, Talker talker) => talker.Talk(http, Me(http)!, rate, shittiness)).AddEndpointFilter(Needs(Permission.Intercom));
+var announce = api.MapGroup("/announcements").AddEndpointFilter(Needs(Permission.Announce));
+announce.MapPost("/", (AnnounceBody b, HttpContext http, Announcer announcer) => announcer.Add(Me(http)!, b.Text, b.Voice, b.Shittiness));
+announce.MapDelete("/{id}", (string id, HttpContext http, Announcer announcer) => announcer.Remove(Me(http)!, id));
 
 api.MapGet("/library", (Library library) => library.View).AddEndpointFilter(Needs(Permission.None));
 var files = api.MapGroup("/library").AddEndpointFilter(Needs(Permission.Library)).AddEndpointFilter(AnswerWithLibrary);
@@ -290,6 +295,7 @@ public sealed record PausedBody(bool Paused);
 public sealed record VolumeBody(float Volume);
 public sealed record StationBody(string Id);
 public sealed record EqBody(float[] Gains);
+public sealed record AnnounceBody(string Text, string Voice, int Shittiness);
 public sealed record PlanBody(bool On);
 public sealed record SlotsBody(Slot[] Slots, long Version);
 public sealed record AlarmsBody(Alarm[] Alarms, long Version);

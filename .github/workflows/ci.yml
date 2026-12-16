@@ -59,7 +59,7 @@ jobs:
           timeout 30 sh -c 'until docker compose logs mediamtx | grep -q "is publishing to path"; do sleep 1; done'
       - name: Make this the latest version
         run: |
-          for part in engine api web; do
+          for part in engine api web tts; do
             docker buildx imagetools create -t ghcr.io/nielsgooz/bingbong-$part:latest ghcr.io/nielsgooz/bingbong-$part:${{ github.sha }}
           done
       - if: failure()

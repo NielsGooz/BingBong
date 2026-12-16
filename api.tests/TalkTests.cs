@@ -1,7 +1,9 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json;
 using BingBong.Api;
+using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>The intercom: who may talk, when, and for how long.</summary>
 public sealed partial class ApiTests
@@ -46,7 +48,7 @@ public sealed partial class ApiTests
         var server = Start();
         var admin = await Admin(server);
         await Person(server, admin, "Bob", "intercom");
-        await Person(server, admin, "Eve", "music", "volume", "sound", "plan", "library", "effects", "users");
+        await Person(server, admin, "Eve", "music", "volume", "sound", "plan", "library", "effects", "announce", "users");
         foreach (var (name, origin, query, status) in new[]
         {
             (null, "https://localhost", "rate=48000&shittiness=50", "401"), ("Eve", "https://localhost", "rate=48000&shittiness=50", "403"),
@@ -60,10 +62,42 @@ public sealed partial class ApiTests
         await Send(socket, [5, 6]);
         Assert.Null(await Release(socket));
         var (asked, sound) = Assert.Single(server.Heard);
-        Assert.Equal("?name=Bob&rate=48000&shittiness=50", asked);
+        Assert.Equal("?name=Bob%20is%20talking&rate=48000&shittiness=50", asked);
         Assert.Equal([1, 2, 3, 4, 5, 6], sound);
         var log = await admin.GetFromJsonAsync<JsonElement>("/api/activity");
         Assert.Contains(log.EnumerateArray(), a => a.GetProperty("who").GetString() == "Bob" && a.GetProperty("what").GetString()!.StartsWith("talked over the intercom"));
+    }
+
+    [Fact]
+    public async Task Announcements_play_in_order_wait_for_the_engine_and_can_be_taken_back()
+    {
+        var server = Start();
+        var admin = await Admin(server);
+        var (bob, _) = await Person(server, admin, "Bob", "announce");
+        var (eve, _) = await Person(server, admin, "Eve", "intercom");
+        Task<HttpResponseMessage> Say(HttpClient c, string text, string voice = "noor", int shittiness = 30) => c.PostAsJsonAsync("/api/announcements", new { text, voice, shittiness });
+        Assert.Equal(HttpStatusCode.Forbidden, (await Say(eve, "no")).StatusCode);
+        foreach (var answer in new[] { await Say(bob, " "), await Say(bob, new string('x', 301)), await Say(bob, "x", "../x"), await Say(bob, "x", "noor", 101), await Say(bob, "...") })
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Say(bob, "broken")).StatusCode);
+
+        // Someone talks, so they wait. What went wrong before does not count for the limit.
+        server.Busy = true;
+        foreach (var text in new[] { "one", "two", "three" }) Assert.Equal(HttpStatusCode.OK, (await Say(bob, text)).StatusCode);
+        var fourth = await Say(bob, "four");
+        Assert.Equal(HttpStatusCode.TooManyRequests, fourth.StatusCode);
+        Assert.Contains("again in 60 seconds", await fourth.Content.ReadAsStringAsync());
+        var announcer = server.Services.GetRequiredService<Announcer>();
+        Assert.Equal(["one", "two", "three"], announcer.Waiting.Select(a => a.Text));
+        // Also the first one, that is being tried right now.
+        Assert.Equal(HttpStatusCode.OK, (await bob.DeleteAsync($"/api/announcements/{announcer.Waiting[0].Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync($"/api/announcements/{announcer.Waiting[0].Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync("/api/announcements/x")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Say(admin, "five", "michael", 100)).StatusCode);
+        server.Busy = false;
+        await Eventually(() => announcer.Waiting.Length == 0);
+        Assert.Equal([("?name=Announcement%20by%20Bob&rate=24000&shittiness=30", "three"), ("?name=Announcement%20by%20Admin&rate=24000&shittiness=100", "five")],
+            server.Heard.Select(h => (h.Query, System.Text.Encoding.UTF8.GetString(h.Sound))));
     }
 
     [Fact]
@@ -101,7 +135,7 @@ public sealed partial class ApiTests
         using (var busy = await Open(server, "Bob"))
         {
             await Send(busy, new byte[100]);
-            Assert.Contains("Someone else is talking", await Release(busy));
+            Assert.Contains("The intercom is busy", await Release(busy));
         }
     }
 }
