@@ -1203,7 +1203,7 @@ body {
       line-height: 1.02;
       font-size: clamp(23px, calc(150cqi / var(--length)), 40px);
     }
-    h1 { font-size: clamp(38px, 12.4vw, 64px); font-stretch: 100%; }
+    h1 { font-size: clamp(24px, min(12.4vw, calc(165vw / var(--length))), 64px); font-stretch: 100%; }
     p { margin-top: 10px; font-size: 15px; }
   }
   .clock {

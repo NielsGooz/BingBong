@@ -54,6 +54,17 @@ test("hold to talk: everyone hears the chime within 700 ms and then the voice, a
     await state(page, "recording");
     expect(await page.evaluate(() => document.querySelector("audio")!.muted)).toBe(true);
     await expect(button(other)).toContainText("Admin is talking");
+    if (i === 0) {
+      // "Attention please" fits on a small phone.
+      await other.setViewportSize({ width: 320, height: 667 });
+      const [right, width] = await other.getByRole("heading", { level: 1 }).evaluate((h) => {
+        const range = document.createRange();
+        range.selectNodeContents(h);
+        return [range.getBoundingClientRect().right, innerWidth];
+      });
+      expect(right).toBeLessThan(width - 16);
+      await other.setViewportSize({ width: 1280, height: 900 });
+    }
     await page.waitForTimeout(1500);
     await page.mouse.up();
     await state(page, "sending");
