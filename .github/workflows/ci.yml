@@ -54,10 +54,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - run: echo "BINGBONG_IMAGES=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV" # A fork publishes under its own name.
       - name: Build and publish as this commit
-        run: |
-          export BINGBONG_IMAGES=ghcr.io/${GITHUB_REPOSITORY_OWNER,,} # A fork publishes under its own name.
-          BINGBONG_VERSION=${{ github.sha }} docker compose build --push
+        run: BINGBONG_VERSION=${{ github.sha }} docker compose build --push
   install:
     needs: publish
     if: always() && needs.publish.result == 'success'
@@ -67,11 +66,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - run: echo "BINGBONG_IMAGES=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
       - name: Start the published images with nothing but compose.yaml
         env:
           BINGBONG_VERSION: ${{ github.sha }}
         run: |
-          echo "BINGBONG_IMAGES=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" | tee -a "$GITHUB_ENV" > /tmp/images && export "$(cat /tmp/images)"
           mkdir /tmp/bingbong && cp compose.yaml /tmp/bingbong && cd /tmp/bingbong
           docker compose pull --quiet
           docker compose up -d --wait --wait-timeout 120
