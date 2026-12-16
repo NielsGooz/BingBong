@@ -68,6 +68,6 @@ else:
 PY
 
 step "Browser: first-time setup, console, permissions, real stream, restarts"
-(cd web && pnpm exec playwright install webkit && BASE_URL=https://localhost:18443 pnpm exec playwright test --reporter=list)
+(cd web && pnpm exec playwright install webkit && BASE_URL=https://localhost:18443 PROXY_URL=https://localhost:18444 pnpm exec playwright test --reporter=list)
 
 step "Everything passed"

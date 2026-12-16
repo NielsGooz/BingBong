@@ -84,11 +84,11 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **Updating.** Back up first, then run `docker compose pull` and `docker compose up -d --no-build`. Every version is also published under its full commit number. To stay on one, put `BINGBONG_VERSION=<commit>` in `.env`. The database only moves forward, so going back to an older version needs the backup.
 
-**While the images are private,** Docker must log in once: `docker login ghcr.io`, with your GitHub name and a token that has only `read:packages`.
-
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
-**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, volume, sound, week plan, library, effects or users. Taking one away works at once.
+**Behind your own proxy.** See [below](#behind-your-own-proxy).
+
+**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, volume, sound, week plan, library, effects, intercom, announce or users. Taking one away works at once.
 
 ![The admin gives each person their own permissions](docs/users.png)
 
@@ -104,7 +104,37 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **Backup.** Accounts, stations, logos, week plan and log are in the Docker volume `bingbong_api-data`. Uploaded music and sounds are in `bingbong_library`. Copy both together, and stop the `api` service before you do.
 
-**Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. BingBong is made for a local network. Do not put it on the internet.
+**Ports.** Open TCP 80 and 443, plus TCP and UDP 8189 for the sound. `HTTP_PORT`, `HTTPS_PORT` and `RTC_PORT` in `.env` change them. BingBong is made for a local network. Do not put it on the internet.
+
+## Behind your own proxy
+
+Your proxy handles the name and the certificate. BingBong stays on other ports, so nothing clashes when both run on one server.
+
+1. Put this in `.env`, beside [`compose.yaml`](compose.yaml):
+
+   ```sh
+   # The address of the Docker server, as listeners reach it
+   LAN_IP=192.168.1.10
+   HTTP_PORT=8080
+   HTTPS_PORT=8443
+   ```
+
+2. Start it with `docker compose up -d --no-build`.
+3. Add [`deploy/proxy/bingbong.conf`](deploy/proxy/bingbong.conf) to your nginx and change the four marked lines. Then run `nginx -t` and `nginx -s reload`.
+4. Let every listener reach the Docker server on **port 8189, TCP and UDP**. The sound goes there directly, because WebRTC does not pass through a web proxy. If the page works but stays silent, look here first.
+5. Open `https://<your name>` and make the admin account right away. The speaker page is `https://<your name>/speaker`.
+
+Another proxy works too, if it does these things:
+
+| What | Why |
+|---|---|
+| Send everything to `https://<server>:8443` and accept its temporary certificate | Plain HTTP on 8080 only carries listening, and sends the rest back to HTTPS. |
+| Keep the `Host` header that the browser sent | The intercom only opens for its own address. |
+| Allow WebSockets, also quiet ones | Live state and the microphone. |
+| Allow requests of 300 MB | Music uploads. |
+| Give BingBong a name of its own, such as `bingbong.example.com` | It does not work under a path such as `example.com/bingbong`. |
+
+Do not put a login page of the proxy in front of `/speaker` or `/live`, or the speaker stops when that login ends.
 
 ## How it works
 
