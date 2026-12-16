@@ -80,7 +80,7 @@ public sealed class Announcer(IHttpClientFactory http, IHubContext<RadioHub> hub
 
     private async Task<byte[]> Speak(string text, string voice)
     {
-        using var limit = new CancellationTokenSource(30_000);
+        using var limit = new CancellationTokenSource(55_000); // 300 characters can take 20 s or more on a slow computer. nginx gives up after 60.
         try
         {
             using var ask = JsonContent.Create(new { text, voice });

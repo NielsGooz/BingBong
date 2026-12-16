@@ -112,7 +112,9 @@ test("the music goes down under a message and comes back", async ({ page, browse
   expect(await pitch(other)).toBeLessThan(450);
 });
 
-test("an announcement is spoken to everyone, the next one waits, and it can be stopped", async ({ page, browser }) => {
+test("an announcement is spoken to everyone, the next ones wait for their turn, and one can be stopped", async ({ page, browser }) => {
+  test.setTimeout(120_000); // Three voices are made, and that is slow on a small computer.
+  const long = "Goedemorgen! Vandaag wordt het een zonnige dag met temperaturen rond de 21 graden.";
   const other = await (await browser.newContext({ ignoreHTTPSErrors: true, storageState: undefined, viewport: { width: 1280, height: 900 } })).newPage();
   await other.goto(process.env.BASE_URL!);
   await listenOnConsole(other);
@@ -120,15 +122,12 @@ test("an announcement is spoken to everyone, the next one waits, and it can be s
   expect(await put(admin, "radio/paused", { paused: true })).toBe(200);
   await expect.poll(() => level(other)).toBeLessThan(0.001);
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Announcement" }).fill("Goedemorgen! Vandaag wordt het een zonnige dag met temperaturen rond de 21 graden.");
+  await page.getByRole("textbox", { name: "Announcement" }).fill(long);
   const ms = await timeUntil(other, 0.02, "above", () => page.getByRole("button", { name: "Announce", exact: true }).click());
+  const list = page.getByRole("list", { name: "Announcements" }).getByRole("listitem");
   console.log(`MEASURED announcement of 6 seconds, from the click to the chime: ${ms} ms`);
   await expect(other.getByText("Announcement by Admin.")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Announcement" })).toHaveValue("");
-  await page.getByRole("button", { name: "De lunch staat klaar." }).click();
-  const list = page.getByRole("list", { name: "Announcements" }).getByRole("listitem");
-  await expect(list).toHaveCount(2);
-  expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])).toEqual([1440, 1440]);
   // The chime takes 1.25 s and the sentence 6.2 s. It is speech, so there are short pauses in it.
   await other.waitForTimeout(1500);
   let loud = 0;
@@ -137,9 +136,21 @@ test("an announcement is spoken to everyone, the next one waits, and it can be s
     await other.waitForTimeout(100);
   }
   expect(loud).toBeGreaterThan(20);
-  await expect(list).toHaveCount(1, { timeout: 8000 });
+  await expect(list).toHaveCount(0, { timeout: 8000 });
+
+  // Someone talks until two more are ready. Both wait, and then they play one after the other.
+  await button(page).hover();
+  await page.mouse.down();
+  await state(page, "recording");
+  for (const text of ["De lunch staat klaar.", long]) expect((await admin.post("/api/announcements", { data: { text, voice: "noor", shittiness: 50 }, timeout: 60_000 })).ok()).toBe(true);
+  await expect(list).toHaveText([/De lunch staat klaar/, /Goedemorgen/]);
+  await expect(button(other)).toContainText("Admin is talking");
+  expect(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])).toEqual([1440, 1440]);
+  await page.mouse.up();
+  await expect(other.getByText("Announcement by Admin.")).toBeVisible({ timeout: 10_000 });
+  await expect(list).toHaveText([/Goedemorgen/], { timeout: 10_000 });
   await expect.poll(() => level(other), { timeout: 5000 }).toBeGreaterThan(0.02);
-  await page.getByRole("button", { name: "Stop: De lunch staat klaar." }).click();
+  await page.getByRole("button", { name: /^Stop: Goedemorgen/ }).click();
   await expect(list).toHaveCount(0);
   await expect.poll(() => level(other), { timeout: 1500 }).toBeLessThan(0.001);
 });

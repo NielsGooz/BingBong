@@ -116,6 +116,7 @@ Measured on 2026-12-16 with test browsers and the server on one PC: from pressin
   It is a young project, so the image holds one fixed version of every file, checked by its checksum.
 - The container `tts` has no internet and no open port. Only the API reaches it. Texts are never sent to anyone.
 - The voice is made while the sender waits, so a problem is known at once. 17 s of speech took 3.3 s on the test PC.
+  GitHub's small computers are about five times slower: a message of 6 s started after 8.1 s there, and after 1.6 s on the test PC.
 - 300 characters at most, three announcements a minute per person, ten waiting at most. Anyone who may announce can stop one.
 - An announcement waits while someone talks. One that could not play within five minutes is dropped. A restart of the API empties the list.
 - The text is in the activity log.

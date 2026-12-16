@@ -48,7 +48,7 @@ The goal: everyone on the network hears the same sound. The speaker in the cante
 | Week plan | Works. The server follows it, also when no console is open. |
 | Accounts, permissions, activity log | Works. The server checks every command. |
 | Intercom | Works. The chime is heard about 0.4 s after you press, and your words follow right after it. |
-| Typed announcements | Work. A short text is heard in about 2 s. Two Dutch and two English voices. |
+| Typed announcements | Work. A short text is heard in about 2 s on a fast PC, and in up to 10 s on a small server. Two Dutch and two English voices. |
 | Long runs | The engine corrects for stations with a slightly different clock. A 24-hour test is still to come. |
 
 ## Run the server
