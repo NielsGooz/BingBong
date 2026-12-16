@@ -108,11 +108,6 @@ music.MapPut("/paused", (PausedBody b, HttpContext http, Radio radio, ActivityLo
     radio.Pause(b.Paused);
     log.Write(Me(http)!, "pause", b.Paused ? "paused the music" : "resumed the music");
 });
-music.MapPut("/volume", (VolumeBody b, HttpContext http, Radio radio, ActivityLog log) =>
-{
-    radio.SetVolume(b.Volume);
-    log.Write(Me(http)!, "volume", $"set the volume to {Math.Round(b.Volume * 100)}");
-});
 music.MapPut("/station", (StationBody b, HttpContext http, Radio radio, ActivityLog log) =>
     log.Write(Me(http)!, "station", $"chose {radio.Tune(b.Id).Name}"));
 music.MapPost("/skip", (HttpContext http, Radio radio, ActivityLog log) =>
@@ -120,6 +115,12 @@ music.MapPost("/skip", (HttpContext http, Radio radio, ActivityLog log) =>
     radio.Skip();
     log.Write(Me(http)!, "skip", "skipped a song");
 });
+
+api.MapPut("/radio/volume", (VolumeBody b, HttpContext http, Radio radio, ActivityLog log) =>
+{
+    radio.SetVolume(b.Volume);
+    log.Write(Me(http)!, "volume", $"set the volume to {Math.Round(b.Volume * 100)}");
+}).AddEndpointFilter(Needs(Permission.Volume)).AddEndpointFilter(AnswerWithView);
 
 var sound = api.MapGroup("/radio").AddEndpointFilter(Needs(Permission.Sound)).AddEndpointFilter(AnswerWithView);
 sound.MapPut("/eq", (EqBody b, HttpContext http, Radio radio, ActivityLog log) =>

@@ -91,7 +91,7 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
-**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, sound, week plan, library, effects or users. Taking one away works at once.
+**Accounts.** The admin adds other people under their own name, then **Users**. Each person gets only the permissions they need: music, volume, sound, week plan, library, effects or users. Taking one away works at once.
 
 ![The admin gives each person their own permissions](docs/users.png)
 

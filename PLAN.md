@@ -23,7 +23,8 @@ Listening and looking are open to everyone on the company network. Everything th
 
 | Permission | Allows |
 |---|---|
-| Music | Pause, resume, volume, choose a station or playlist while the plan is off |
+| Music | Pause, resume, choose a station or playlist while the plan is off |
+| Volume | The volume knob and nothing else |
 | Sound | Equaliser and presets |
 | Plan | Change the week plan, switch it on or off, manage stations and alarms |
 | Library | Upload and delete music and sound effects |

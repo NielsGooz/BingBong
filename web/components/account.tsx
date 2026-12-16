@@ -6,7 +6,8 @@ import { Switch } from "@/components/ui/switch";
 import { call, PERMISSIONS, readSession, useEngine, type Permission, type User } from "@/lib/engine";
 
 const EXPLAIN: Record<Permission, string> = {
-  music: "Pause, volume, and the station while the week plan is off",
+  music: "Pause, and the station while the week plan is off",
+  volume: "Only the volume knob",
   sound: "Equaliser and presets",
   plan: "Week plan, alarms and the list of stations",
   library: "Upload and delete music and sounds, make playlists",
@@ -186,7 +187,7 @@ export function Users({ close }: { close: () => void }) {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [doomed, setDoomed] = useState<number | null>(null);
-  const [fresh, setFresh] = useState<Permission[]>(["music"]);
+  const [fresh, setFresh] = useState<Permission[]>(["music", "volume"]);
 
   const read = () => call<User[]>("GET", "users").then(setUsers, (e: Error) => setError(e.message));
   useEffect(() => void read(), [me]);

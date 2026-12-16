@@ -9,7 +9,7 @@ import type { Station } from "./stations";
 import type { Link } from "./whep";
 
 export type { Library, Sound } from "./library";
-export const PERMISSIONS = { music: "Music", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", users: "Users" } as const;
+export const PERMISSIONS = { music: "Music", volume: "Volume", sound: "Sound", plan: "Week plan", library: "Library", effects: "Effects", users: "Users" } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export type User = { id: number; name: string; permissions: Permission[]; blocked: boolean };
 export type Talk = "idle" | "asking" | "recording" | "sending";
@@ -181,7 +181,7 @@ export const engine = {
     player = playStream((link, playing) => set({ link, playing }));
   },
   setPaused: (paused: boolean) => change("music", { paused }, "radio/paused", { paused }),
-  setVolume: (volume: number) => change("music", { volume }, "radio/volume", { volume }),
+  setVolume: (volume: number) => change("volume", { volume }, "radio/volume", { volume }),
   tune(id: string) {
     if (state.planOn) return set({ notice: "The week plan decides what plays. Switch it off to choose a station yourself." });
     return change("music", { picked: id, paused: false }, "radio/station", { id });

@@ -175,21 +175,22 @@ public sealed partial class ApiTests : IDisposable
         var server = Start();
         var admin = await Admin(server);
         var (music, _) = await Person(server, admin, "Music", "music");
+        var (volume, _) = await Person(server, admin, "Volume", "volume");
         var (sound, _) = await Person(server, admin, "Sound", "sound");
         var (plan, _) = await Person(server, admin, "Plan", "plan");
         var (library, _) = await Person(server, admin, "Library", "library");
         var (effects, _) = await Person(server, admin, "Effects", "effects");
         (string Path, object Body, HttpClient Who)[] cases =
         [
-            ("radio/paused", new { paused = true }, music), ("radio/volume", new { volume = 0.4 }, music), ("radio/station", new { id = "npo1" }, music),
+            ("radio/paused", new { paused = true }, music), ("radio/volume", new { volume = 0.4 }, volume), ("radio/station", new { id = "npo1" }, music),
             ("radio/eq", new { gains = new float[10] }, sound), ("radio/presets/Mine", new { gains = new float[10] }, sound),
             ("radio/plan", new { on = false }, plan), ("radio/slots", new { slots = Array.Empty<object>(), version = 1 }, plan),
             ("library/playlists/mine", new { name = "Mine", color = "#ffffff", shuffle = true, tracks = Array.Empty<string>() }, library),
         ];
         foreach (var (path, body, who) in cases)
-            foreach (var c in new[] { music, sound, plan, library, effects })
+            foreach (var c in new[] { music, volume, sound, plan, library, effects })
                 Assert.Equal(c == who ? HttpStatusCode.OK : HttpStatusCode.Forbidden, await Put(c, path, body));
-        foreach (var c in new[] { music, sound, plan, library, effects })
+        foreach (var c in new[] { music, volume, sound, plan, library, effects })
             Assert.Equal(c == effects ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await c.PostAsync("/api/effects/gong", null)).StatusCode);
     }
 
@@ -198,7 +199,7 @@ public sealed partial class ApiTests : IDisposable
     {
         var server = Start();
         var admin = await Admin(server);
-        var (bob, id) = await Person(server, admin, "Bob", "music");
+        var (bob, id) = await Person(server, admin, "Bob", "volume");
         Assert.Equal(HttpStatusCode.OK, await Put(bob, "radio/volume", new { volume = 0.5 }));
         Assert.Equal(HttpStatusCode.OK, await Put(admin, $"users/{id}", new { permissions = new[] { "sound" }, blocked = false }));
         Assert.Equal(HttpStatusCode.Forbidden, await Put(bob, "radio/volume", new { volume = 0.5 }));

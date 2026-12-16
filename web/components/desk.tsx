@@ -81,7 +81,7 @@ export function Talk() {
 
 export function Volume() {
   const volume = useEngine((s) => s.volume);
-  const may = useMay("music");
+  const may = useMay("volume");
   const from = useRef<{ y: number; x: number; v: number } | null>(null);
   const put = (v: number) => may && engine.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
   return (

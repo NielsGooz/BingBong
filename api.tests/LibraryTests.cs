@@ -178,13 +178,14 @@ public sealed partial class ApiTests
             await old.GetService<IMigrator>().MigrateAsync("Logos");
             const string radio = """{"Paused":false,"Volume":0.4,"Eq":[1,0,0,0,0,0,0,0,0,0],"Presets":[],"Stations":[{"Id":"x","Name":"Mine","Url":"https://x/","Color":"#ffffff","Logo":null}],"Slots":[],"PlanOn":false,"Picked":"x","PlanVersion":7}""";
             await old.Database.ExecuteSqlAsync($"INSERT INTO Settings (Id, Value) VALUES ('radio', {radio})");
-            foreach (var (name, may) in new[] { ("Boss", 15), ("DJ", 1) })
+            foreach (var (name, may) in new[] { ("Boss", 15), ("DJ", 1), ("Tech", 2) })
                 await old.Database.ExecuteSqlAsync($"INSERT INTO Users (Name, PasswordHash, Permissions, Blocked, Stamp) VALUES ({name}, '', {may}, 0, 's')");
         }
         var server = Start();
         Assert.Equal(("x", 0.4f, 7), (Radio(server).StationId, Radio(server).Radio.Volume, Radio(server).Radio.PlanVersion));
         Assert.Empty(Radio(server).Radio.Alarms);
-        Assert.Equal([Permission.All, Permission.Music], server.Services.GetRequiredService<Accounts>().All().Select(u => UserView.Parse(u.Permissions)));
+        // Music used to include the volume, so nobody loses it.
+        Assert.Equal([Permission.All, Permission.Music | Permission.Volume, Permission.Sound], server.Services.GetRequiredService<Accounts>().All().Select(u => UserView.Parse(u.Permissions)));
         await Eventually(() => Source(server)?.GetProperty("id").GetString() == "x");
     }
 }

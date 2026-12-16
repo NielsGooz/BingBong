@@ -144,13 +144,26 @@ test("a visitor can look and listen but change nothing, also not with direct req
   await expect(title(guest)).toHaveText("Tone A4");
 });
 
+test("someone with only the volume permission can turn the knob and nothing else", async ({ page }) => {
+  const { page: vic } = await person(page, "Vic", ["volume"]);
+  const knob = vic.getByRole("slider", { name: "Volume", exact: true });
+  await expect(knob).toHaveAttribute("aria-disabled", "false");
+  await knob.press("End");
+  await page.goto("/");
+  await expect(page.getByRole("slider", { name: "Volume", exact: true })).toHaveAttribute("aria-valuenow", "100");
+  await expect(vic.getByRole("button", { name: "Pause" })).toBeDisabled();
+  await expect(vic.getByLabel("1k hertz")).toBeDisabled();
+  await expect(vic.getByRole("switch", { name: /week plan/i })).toBeDisabled();
+});
+
 test("permissions count at once on an open page, and a block signs out", async ({ page }) => {
   const { page: bob, id } = await person(page, "Bob", ["music"]);
   await expect(bob.getByRole("button", { name: "Pause" })).toBeEnabled();
   await expect(bob.getByLabel("1k hertz")).toBeDisabled();
   const asBob = (path: string, body: object) =>
     bob.evaluate(async ([p, b]) => (await fetch(`/api/${p}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })).status, [path, body] as const);
-  expect(await asBob("radio/volume", { volume: 0.5 })).toBe(200);
+  expect(await asBob("radio/paused", { paused: false })).toBe(200);
+  expect(await asBob("radio/volume", { volume: 0.5 })).toBe(403);
   expect(await asBob("radio/eq", { gains: Array(10).fill(3) })).toBe(403);
   expect(await asBob(`users/${id}`, { permissions: ["users"], blocked: false })).toBe(403);
 

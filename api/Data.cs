@@ -7,7 +7,7 @@ namespace BingBong.Api;
 public enum Permission
 {
     None = 0,
-    /// <summary>Pause, volume, choose a station while the plan is off.</summary>
+    /// <summary>Pause, next song, choose a station while the plan is off.</summary>
     Music = 1,
     /// <summary>Equaliser and presets.</summary>
     Sound = 2,
@@ -19,7 +19,9 @@ public enum Permission
     Library = 16,
     /// <summary>Play a sound effect now.</summary>
     Effects = 32,
-    All = Music | Sound | Plan | Users | Library | Effects,
+    /// <summary>The volume for everyone, and nothing else.</summary>
+    Volume = 64,
+    All = Music | Sound | Plan | Users | Library | Effects | Volume,
 }
 
 public sealed class User
