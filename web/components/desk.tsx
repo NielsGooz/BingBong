@@ -7,7 +7,7 @@ import { live, onFrame } from "@/lib/live";
 
 const TALK: Record<TalkState, [string, string]> = {
   idle: ["Hold to talk", "everyone hears you"],
-  asking: ["Allow the mic", "your browser is asking"],
+  asking: ["One moment", "allow the mic if asked"],
   recording: ["Speak now", "let go when you are done"],
   sending: ["Busy", "your message is playing"],
 };

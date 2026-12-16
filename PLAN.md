@@ -110,6 +110,9 @@ Measured on 2026-12-15 by reading the streams:
 Measured on 2026-12-16 with test browsers and the server on one PC: from pressing the button to the chime on another device
 353 ms as median, 428 ms at worst. That includes the 0.12 s of holding.
 
+The first press of a visit also opens the microphone, which took up to 0.7 s on a slow computer. The chime does not wait for that when the
+microphone was allowed before. The very first time, the browser asks for permission, and then nothing sounds until the answer.
+
 ## Announcements: what was decided
 
 - Canora instead of Piper: its makers measured 4.2 out of 5 for naturalness against 3.7 for the best Dutch Piper voice, with an automatic measure.

@@ -84,9 +84,46 @@ test("hold to talk: everyone hears the chime within 700 ms and then the voice, a
     }
     await page.waitForTimeout(5200);
   }
+  const first = times[0]; // The microphone opens during this one.
   times.sort((a, b) => a - b);
-  console.log(`MEASURED talk button to the chime on another device: median ${times[2]} ms, worst ${times[4]} ms`);
+  console.log(`MEASURED talk button to the chime on another device: first ${first} ms, median ${times[2]} ms, worst ${times[4]} ms`);
   expect(times[4]).toBeLessThan(700);
+});
+
+test("the chime does not wait for a slow microphone, and a broken one gives the channel back", async ({ page, browser }) => {
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (what) => {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      if (sessionStorage.broken) throw new Error("broken");
+      return open(what);
+    };
+  });
+  const ear = await listener(browser);
+  expect(await put(admin, "radio/paused", { paused: true })).toBe(200);
+  await expect.poll(() => level(ear)).toBeLessThan(0.001);
+  await page.goto("/");
+  await expect(button(page)).toContainText("everyone hears you");
+  await button(page).hover();
+  expect(await timeUntil(ear, 0.02, "above", () => page.mouse.down())).toBeLessThan(700);
+  await state(page, "asking", 500); // The button does not say "Speak now" too early.
+  await state(page, "recording");
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
+  await expect.poll(() => pitch(ear), { timeout: 3000, intervals: [50] }).toBeGreaterThan(980);
+  await state(page, "idle", 8000);
+
+  await page.evaluate(() => (sessionStorage.broken = "yes"));
+  await page.reload();
+  await expect(button(page)).toContainText("everyone hears you");
+  await page.waitForTimeout(5200);
+  await button(page).hover();
+  await page.mouse.down();
+  await expect(page.locator(".notice")).toContainText("The microphone is blocked");
+  await page.mouse.up();
+  await state(page, "idle");
+  await expect.poll(() => level(ear), { timeout: 5000 }).toBeLessThan(0.001);
+  await page.waitForTimeout(5200); // The waiting time of the same person, before the next test.
 });
 
 test("the music goes down under a message and comes back", async ({ page, browser }) => {
