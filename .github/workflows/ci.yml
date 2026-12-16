@@ -56,7 +56,8 @@ jobs:
       - run: echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
       - run: echo "BINGBONG_IMAGES=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV" # A fork publishes under its own name.
       - name: Build and publish as this commit
-        run: BINGBONG_VERSION=${{ github.sha }} docker compose build --push
+        env: { BINGBONG_VERSION: "${{ github.sha }}" }
+        run: docker compose build --push || docker compose build --push # Once more, for a download that arrived damaged.
   install:
     needs: publish
     if: always() && needs.publish.result == 'success'

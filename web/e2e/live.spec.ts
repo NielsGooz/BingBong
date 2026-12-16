@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ADMIN, api, level, pitch, put, reset, tap, timeUntil, type WithEars } from "./help";
+import { ADMIN, api, level, listener, pitch, put, reset, tap, timeUntil, type WithEars } from "./help";
 
 // The speaker page against engine, ffmpeg, MediaMTX, WHEP and this browser, with things breaking on the way.
 const ENGINE = "http://127.0.0.1:18080";
@@ -47,11 +47,12 @@ test("a phone without the certificate can listen over plain HTTP", async ({ brow
   await phone.close();
 });
 
-test("pause is heard within 500 ms, and resume brings the sound back", async () => {
+test("pause is heard within 500 ms, and resume brings the sound back", async ({ browser }) => {
+  const ear = await listener(browser);
   const times: number[] = [];
   for (let i = 0; i < 5; i++) {
     for (const paused of [true, false]) {
-      times.push(await timeUntil(page, 0.01, paused ? "below" : "above", () => put(admin, "radio/paused", { paused })));
+      times.push(await timeUntil(ear, 0.01, paused ? "below" : "above", () => put(admin, "radio/paused", { paused })));
       await page.waitForTimeout(700);
     }
   }

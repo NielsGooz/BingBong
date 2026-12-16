@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ADMIN, amsterdam, api, level, listenOnConsole, pitch, put, reset, SECRET, setSlots, timeUntil } from "./help";
+import { ADMIN, amsterdam, api, level, listener, listenOnConsole, pitch, put, reset, SECRET, setSlots, timeUntil } from "./help";
 
 test.use({ storageState: ADMIN });
 let admin: APIRequestContext;
@@ -62,8 +62,8 @@ test("a change by one person is seen and heard by another", async ({ page }) => 
   await expect(other.getByRole("slider", { name: "Volume" })).toHaveAttribute("aria-valuenow", "100");
 });
 
-test("equaliser and volume are heard within 500 ms", async ({ page }) => {
-  await listenOnConsole(page);
+test("equaliser and volume are heard within 500 ms", async ({ browser }) => {
+  const page = await listener(browser);
   await page.waitForTimeout(800);
   const full = await level(page);
   const cut = [0, 0, 0, -12, -12, -12, 0, 0, 0, 0];

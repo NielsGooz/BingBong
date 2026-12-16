@@ -23,7 +23,7 @@ free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
 [ "$free" -ge 10 ] || { echo "Only $free GB free on this disk. The images need about 10 GB."; exit 1; }
 trap 'code=$?; [ $code -eq 0 ] || dc logs --tail 40 || true; dc down -v --timeout 2 >/dev/null 2>&1 || true; exit $code' EXIT
 dc down -v --timeout 2 >/dev/null 2>&1 || true # An interrupted run leaves its accounts behind.
-dc build
+dc build || dc build # Once more, for a download that arrived damaged. The checksums stay.
 mkdir -p media/verify
 dc run --rm --no-deps -v "$(pwd -W 2>/dev/null || pwd)/media/verify:/out" --user root --entrypoint ffmpeg engine \
   -hide_banner -loglevel error -y $(for hz in 440 880; do echo "-f lavfi -i sine=frequency=$hz:sample_rate=48000:duration=3600"; done) \

@@ -1,4 +1,4 @@
-import { expect, request, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 /** The session of the first account, kept by setup.spec.ts. */
 export const ADMIN = "test-results/admin.json";
@@ -106,6 +106,34 @@ export async function timeUntil(page: Page, line: number, goal: "above" | "below
   const sent = Date.now();
   await command();
   return (await heard) - sent;
+}
+
+/**
+ * Someone who listens on a page that draws nothing. Delays are timed here. GitHub's computers have no graphics card:
+ * drawing the console there holds its page up for 170 ms at times, and that says nothing about the sound.
+ */
+export async function listener(browser: Browser) {
+  const page = await (await browser.newContext({ ignoreHTTPSErrors: true, storageState: undefined, baseURL: process.env.BASE_URL })).newPage();
+  await page.route("**/blank", (r) => r.fulfill({ contentType: "text/html", body: "<button>Listen</button><audio></audio>" }));
+  await page.goto("/blank");
+  await page.getByRole("button").click(); // Without a click there is no sound.
+  await page.evaluate(async () => {
+    const pc = new RTCPeerConnection();
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.ontrack = (e) => {
+      const el = document.querySelector("audio")!;
+      el.srcObject = e.streams[0];
+      void el.play();
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    while (pc.iceGatheringState !== "complete") await new Promise((ok) => setTimeout(ok, 20));
+    const answer = await fetch("/live/everywhere/whep", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: pc.localDescription!.sdp });
+    await pc.setRemoteDescription({ type: "answer", sdp: await answer.text() });
+    Object.assign(window, { pc }); // Or the browser may clean it up.
+  });
+  await tap(page);
+  await expect.poll(() => level(page), { timeout: 20_000 }).toBeGreaterThan(0.02);
+  return page;
 }
 
 /** Opens the console and listens on it. */

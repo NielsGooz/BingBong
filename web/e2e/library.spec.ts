@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ADMIN, amsterdam, api, level, listenOnConsole, pitch, put, reset, SECRET, timeUntil, type WithEars } from "./help";
+import { ADMIN, amsterdam, api, level, listener, listenOnConsole, pitch, put, reset, SECRET, timeUntil, type WithEars } from "./help";
 
 // Own music, sound effects and alarms, with files made here: the pitch tells which one really sounds.
 test.use({ storageState: ADMIN });
@@ -98,10 +98,11 @@ test("a file that points elsewhere is refused, and the engine fetches nothing", 
   expect((await upload("nothing.wav", wav(0, 2), true)).status()).toBe(400);
 });
 
-test("a sound effect is heard within 500 ms, also while paused, and can be stopped", async ({ page }) => {
+test("a sound effect is heard within 500 ms, also while paused, and can be stopped", async ({ page, browser }) => {
   expect((await upload("Beep.wav", wav(1500, 1), true)).status()).toBe(200);
   const beep = (await (await admin.get("/api/library")).json()).sounds.find((x: { title: string }) => x.title === "Beep").id;
   await listenOnConsole(page);
+  const ear = await listener(browser);
   expect(await put(admin, "radio/paused", { paused: true })).toBe(200);
   await expect.poll(() => level(page)).toBeLessThan(0.001);
   // Everyone waits after an effect, so five people each play one.
@@ -111,10 +112,11 @@ test("a sound effect is heard within 500 ms, also while paused, and can be stopp
     expect((await admin.post("/api/users", { data: { name, password: SECRET, permissions: ["effects"] } })).status()).toBe(200);
     const who = await api();
     expect((await who.post("/api/login", { data: { name, password: SECRET } })).status()).toBe(200);
-    times.push(await timeUntil(page, 0.02, "above", async () => expect((await who.post(`/api/effects/${beep}`)).status()).toBe(200)));
+    times.push(await timeUntil(ear, 0.02, "above", async () => expect((await who.post(`/api/effects/${beep}`)).status()).toBe(200)));
     await sounds(page, 1500);
     expect((await who.post(`/api/effects/${beep}`)).status()).toBe(429);
     await expect.poll(() => level(page), { timeout: 5000 }).toBeLessThan(0.001);
+    await expect.poll(() => level(ear)).toBeLessThan(0.001);
     await page.waitForTimeout(400);
   }
   times.sort((a, b) => a - b);

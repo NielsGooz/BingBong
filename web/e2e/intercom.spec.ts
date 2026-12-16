@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ADMIN, api, level, listenOnConsole, pitch, put, reset, SECRET, timeUntil } from "./help";
+import { ADMIN, api, level, listener, listenOnConsole, pitch, put, reset, SECRET, timeUntil } from "./help";
 
 /** The microphone of the test browser: 1 kHz in four "syllables" a second, because browsers filter a steady tone out as noise. */
 function voice() {
@@ -44,13 +44,14 @@ test("hold to talk: everyone hears the chime within 700 ms and then the voice, a
   await expect(page.getByRole("button", { name: "Listening" })).toBeVisible({ timeout: 10_000 });
   await listenOnConsole(other);
   await expect(button(other)).toContainText("needs an account");
+  const ear = await listener(browser);
   expect(await put(admin, "radio/paused", { paused: true })).toBe(200);
   await expect.poll(() => level(other)).toBeLessThan(0.001);
 
   const times: number[] = [];
   for (let i = 0; i < 5; i++) {
     await button(page).hover();
-    times.push(await timeUntil(other, 0.02, "above", () => page.mouse.down()));
+    times.push(await timeUntil(ear, 0.02, "above", () => page.mouse.down()));
     await state(page, "recording");
     expect(await page.evaluate(() => document.querySelector("audio")!.muted)).toBe(true);
     await expect(button(other)).toContainText("Admin is talking");
