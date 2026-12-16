@@ -9,8 +9,24 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 env:
   LAN_IP: 127.0.0.1
 jobs:
+  # A commit that already passed on a branch is not checked again on main.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: read }
+    outputs: { passed: "${{ steps.look.outputs.passed }}" }
+    steps:
+      - id: look
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          passed=0
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)
+          fi
+          echo "passed=$passed" | tee -a "$GITHUB_OUTPUT"
   verify:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    needs: tested
+    if: needs.tested.outputs.passed == '0' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -29,8 +45,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with: { name: test-results, path: web/test-results, retention-days: 7 }
   publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [tested, verify]
+    # The word always() is needed because verify can be skipped. A failed or cancelled check never gets here.
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && needs.tested.result == 'success' && needs.tested.outputs.passed != '0'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: { contents: read, packages: write }
@@ -41,6 +58,7 @@ jobs:
         run: BINGBONG_VERSION=${{ github.sha }} docker compose build --push
   install:
     needs: publish
+    if: always() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read, packages: write }
@@ -53,7 +71,7 @@ jobs:
         run: |
           mkdir /tmp/bingbong && cp compose.yaml /tmp/bingbong && cd /tmp/bingbong
           docker compose pull --quiet
-          docker compose up -d --no-build --wait --wait-timeout 120
+          docker compose up -d --wait --wait-timeout 120
           curl -fsSk https://localhost/api/health
           curl -fsS http://localhost/speaker >/dev/null
           timeout 30 sh -c 'until docker compose logs mediamtx | grep -q "is publishing to path"; do sleep 1; done'

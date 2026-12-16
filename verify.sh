@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
 export LAN_IP=${VERIFY_IP:-127.0.0.1} HTTPS_PORT=18443 HTTP_PORT=18000 RTC_PORT=18189
 export CHANNEL=${CHANNEL-msedge}
-dc() { docker compose -f compose.yaml -f compose.verify.yaml "$@"; }
+dc() { docker compose -f compose.yaml -f compose.override.yaml -f compose.verify.yaml "$@"; }
 step() { printf '\n== %s\n' "$*"; }
 
 step "Engine: sound tests"

@@ -1,0 +1,13 @@
+# Builds the images from this code. Docker Compose reads this file by itself when it lies beside compose.yaml.
+# An installation has only compose.yaml, so it always downloads the published images.
+services:
+  engine:
+    build: { context: ., dockerfile: engine/Dockerfile }
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+  tts:
+    build: tts
+  web:
+    build:
+      context: web
+      additional_contexts: { deploy: deploy/nginx }

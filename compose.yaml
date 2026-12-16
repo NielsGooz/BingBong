@@ -3,7 +3,6 @@ name: bingbong
 services:
   engine:
     image: ghcr.io/nielsgooz/bingbong-engine:${BINGBONG_VERSION:-latest}
-    build: { context: ., dockerfile: engine/Dockerfile }
     stop_grace_period: 4s
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -16,7 +15,7 @@ services:
   mediamtx:
     image: bluenviron/mediamtx:1.22.1
     environment:
-      MTX_WEBRTCADDITIONALHOSTS: ${LAN_IP:?Set LAN_IP in .env to the network address of this PC}
+      MTX_WEBRTCADDITIONALHOSTS: ${LAN_IP:?Set LAN_IP to the network address of this server, in .env or in the environment variables of your stack}
       MTX_WEBRTCLOCALUDPADDRESS: ":${RTC_PORT:-8189}"
       MTX_WEBRTCLOCALTCPADDRESS: ":${RTC_PORT:-8189}"
     configs:
@@ -28,7 +27,6 @@ services:
 
   api:
     image: ghcr.io/nielsgooz/bingbong-api:${BINGBONG_VERSION:-latest}
-    build: { context: ., dockerfile: api/Dockerfile }
     stop_grace_period: 4s
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -44,7 +42,6 @@ services:
   # The voices of the announcements. No way out and no way in, except for the API.
   tts:
     image: ghcr.io/nielsgooz/bingbong-tts:${BINGBONG_VERSION:-latest}
-    build: tts
     networks: [speech]
     read_only: true
     cap_drop: [ALL]
@@ -55,9 +52,6 @@ services:
 
   web:
     image: ghcr.io/nielsgooz/bingbong-web:${BINGBONG_VERSION:-latest}
-    build:
-      context: web
-      additional_contexts: { deploy: deploy/nginx }
     environment:
       LAN_IP: ${LAN_IP}
       SITE_HOST: ${SITE_HOST:-}

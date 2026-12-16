@@ -125,7 +125,11 @@ Measured on 2026-12-16 with test browsers and the server on one PC: from pressin
 
 ## Images: what was decided
 
-- GitHub builds four images after every push to `main` that passes the checks: engine, api, web and tts. MediaMTX stays the maker's own image.
+- BingBong stays five containers instead of one. An update or a crash of one part leaves the music playing, and the voices have no internet.
+Installing is one file and one setting either way. `compose.override.yaml` holds what is only for building.
+A commit that passed on a branch is not checked again on `main`.
+
+GitHub builds four images after every push to `main` that passes the checks: engine, api, web and tts. MediaMTX stays the maker's own image.
 - The settings of MediaMTX are inside `compose.yaml`, so that file and `.env` are a complete installation.
 - `latest` moves only after the published images started in an empty folder and the sound stream arrived.
 - GitHub runs the whole `./verify.sh` after every push, also on branches. The repository is public, so it only uses GitHub's own runners.

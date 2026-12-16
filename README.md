@@ -66,7 +66,7 @@ You need Docker with Compose 2.23.1 or newer. The server runs on Linux, or on Wi
 3. Start it:
 
    ```sh
-   docker compose up -d --no-build
+   docker compose up -d
    ```
 
 4. Open `https://<address>` and make the admin account. Do this right away: until then, whoever opens the page first becomes the admin.
@@ -82,7 +82,11 @@ Browsers wait for a click before they play sound. To start the speaker by itself
 start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --autoplay-policy=no-user-gesture-required"
 ```
 
-**Updating.** Back up first, then run `docker compose pull` and `docker compose up -d --no-build`. Every version is also published under its full commit number. To stay on one, put `BINGBONG_VERSION=<commit>` in `.env`. The database only moves forward, so going back to an older version needs the backup.
+**With Portainer.** Choose **Stacks**, **Add stack**, and name it `bingbong`. Paste [`compose.yaml`](compose.yaml) in the web editor. Under **Environment variables** add `LAN_IP` with the address of the server, and click **Deploy the stack**. Other settings from [`.env.example`](.env.example) go in the same place. You do not make a `.env` or `stack.env` file: Portainer does that. To update, open the stack, click **Update the stack** and switch on pulling the images again.
+
+**With a `stack.env` file.** Docker Compose itself only reads `.env`. For another name, add it to each command: `docker compose --env-file stack.env up -d`.
+
+**Updating.** Back up first, then run `docker compose pull` and `docker compose up -d`. Every version is also published under its full commit number. To stay on one, put `BINGBONG_VERSION=<commit>` in `.env`. The database only moves forward, so going back to an older version needs the backup.
 
 **HTTPS.** Listening works over plain HTTP at `http://<address>/speaker`. The console needs HTTPS, because browsers only allow a microphone over HTTPS. Put your certificate in `deploy/certs` as `tls.crt` and `tls.key`. Without one, BingBong makes a temporary certificate and browsers show a warning.
 
@@ -110,7 +114,7 @@ start msedge "--kiosk http://<address>/speaker --edge-kiosk-type=fullscreen --au
 
 Your proxy handles the name and the certificate. BingBong stays on other ports, so nothing clashes when both run on one server.
 
-1. Put this in `.env`, beside [`compose.yaml`](compose.yaml):
+1. Put this in `.env`, beside [`compose.yaml`](compose.yaml), or in the environment variables of your stack in Portainer:
 
    ```sh
    # The address of the Docker server, as listeners reach it
@@ -119,7 +123,7 @@ Your proxy handles the name and the certificate. BingBong stays on other ports, 
    HTTPS_PORT=8443
    ```
 
-2. Start it with `docker compose up -d --no-build`.
+2. Start it with `docker compose up -d`.
 3. Add [`deploy/proxy/bingbong.conf`](deploy/proxy/bingbong.conf) to your nginx and change the four marked lines. Then run `nginx -t` and `nginx -s reload`.
 4. Let every listener reach the Docker server on **port 8189, TCP and UDP**. The sound goes there directly, because WebRTC does not pass through a web proxy. If the page works but stays silent, look here first.
 5. Open `https://<your name>` and make the admin account right away. The speaker page is `https://<your name>/speaker`.
