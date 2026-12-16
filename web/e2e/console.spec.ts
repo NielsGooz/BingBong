@@ -202,7 +202,7 @@ test("accounts on screen: add, own password, activity log", async ({ page }) => 
   await form.getByRole("switch", { name: "Week plan" }).click();
   await form.getByRole("button", { name: "Add account" }).click();
   await expect(page.getByText("Eva can sign in now.")).toBeVisible();
-  await expect(page.locator("summary", { hasText: "Eva" })).toContainText("Music, Week plan");
+  await expect(page.locator("summary", { hasText: "Eva" })).toContainText("Music, Volume, Week plan");
 
   const eva = await visitor(page);
   await eva.goto(process.env.BASE_URL!);
