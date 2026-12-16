@@ -34,8 +34,9 @@ test.afterAll(() => page?.close());
 test("the engine's sound reaches the speaker, and it is the right sound", async () => {
   await expect.poll(() => pitch(page)).toBeGreaterThan(434);
   expect(await pitch(page)).toBeLessThan(446);
-  const angle = await page.evaluate(() => Number(/rotate\((-?[\d.]+)/.exec(document.querySelector<SVGGElement>(".vu-hand:last-of-type")!.style.transform)![1]));
-  expect(angle).toBeGreaterThan(-35);
+  // The needle needs a moment to swing up after the page opens.
+  const angle = () => page.evaluate(() => Number(/rotate\((-?[\d.]+)/.exec(document.querySelector<SVGGElement>(".vu-hand:last-of-type")!.style.transform)![1]));
+  await expect.poll(angle).toBeGreaterThan(-35);
 });
 
 test("a phone without the certificate can listen over plain HTTP", async ({ browser }) => {

@@ -7,7 +7,7 @@ import { get, may, mute, set } from "./engine";
 import { live } from "./live";
 
 /** A shorter press is a mistake, and nobody hears it. */
-const SHORT = 200;
+const SHORT = 120;
 /** What was said just before the button came up is still on its way through the browser. */
 const TAIL = 150;
 /** The stream runs a little behind, so the end of your own message still has to pass. */

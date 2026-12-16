@@ -95,7 +95,7 @@ Measured on 2026-12-15 by reading the streams:
 
 - The microphone goes over a WebSocket to the API and from there to the engine, not over WHIP to MediaMTX as first planned.
   So it passes the same permission check as every command, nothing can publish to MediaMTX from outside, and there is no extra ffmpeg to start.
-- The channel opens after the button is held for 0.2 s, because a shorter press is a mistake. What was said in that time is kept.
+- The channel opens after the button is held for 0.12 s, because a shorter press is a mistake. What was said in that time is kept.
 - Speech is played 1.25 s after the chime starts, so a message is always heard a little later than it was spoken.
 - The sound of the talker's own device is muted until the message is over.
 - One talker at a time. A message is one minute at most, and the same person waits 5 s after it.
@@ -108,7 +108,7 @@ Measured on 2026-12-15 by reading the streams:
 - User managers got the new permission. They decide who else may talk.
 
 Measured on 2026-12-16 with test browsers and the server on one PC: from pressing the button to the chime on another device
-429 ms as median, 507 ms at worst. That includes the 0.2 s of holding.
+353 ms as median, 428 ms at worst. That includes the 0.12 s of holding.
 
 ## Images: what was decided
 
